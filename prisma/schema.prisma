@@ -1,0 +1,245 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model FamilySettings {
+  id               String   @id @default("default")
+  familyName       String   @default("Семья Академии")
+  scheduleDays     String   @default("[1,3,5]") // JSON array of weekdays (1=Mon..7=Sun)
+  scheduleTime     String   @default("19:00")
+  blockMinutes     Int      @default(30)
+  aiModel          String   @default("gemini-2.5-flash")
+  ttsModel         String   @default("gemini-3.8-flash-tts")
+  useGeminiTts     Boolean  @default(false)
+  economyMode      Boolean  @default(false)
+  aiDifficulty     String   @default("adaptive")
+  monthlyBudgetUsd Float    @default(5.0)
+  pinHash          String?
+  requirePin       Boolean  @default(false)
+  germanEnabled    Boolean  @default(false)
+  currentWeek      Int      @default(1)
+  updatedAt        DateTime @updatedAt
+}
+
+model Profile {
+  id               String               @id // "father" | "son" | "mother"
+  role             String               @unique
+  name             String
+  avatarEmoji      String
+  accentColor      String
+  bio              String
+  pedagogicalNotes String
+  speechRate       Float                @default(1.0)
+  levelEn          String
+  targetEn         String
+  levelTh          String
+  targetTh         String
+  levelZh          String
+  targetZh         String
+  points           Int                  @default(0)
+  streakCount      Int                  @default(0)
+  totalMinutes     Int                  @default(0)
+  vocabs           UserVocab[]
+  mistakes         MistakeRecord[]
+  assessments      AssessmentAttempt[]
+  achievements     ProfileAchievement[]
+  sessionStats     SessionParticipantStat[]
+  turns            LessonTurn[]
+}
+
+model CurriculumWeek {
+  id            Int      @id @default(autoincrement())
+  weekNumber    Int      @unique
+  moduleNumber  Int
+  moduleTitle   String
+  title         String
+  isDetailed    Boolean  @default(false)
+  isCheckpoint  Boolean  @default(false)
+  enData        String   // JSON LanguageWeekData
+  thData        String   // JSON LanguageWeekData
+  zhData        String   // JSON LanguageWeekData
+  jointScenario String   // JSON JointScenarioData
+}
+
+model LessonSession {
+  id                String                   @id @default(cuid())
+  weekNumber        Int
+  sessionIndex      Int                      @default(1) // 1..3 per week
+  status            String                   @default("in_progress") // in_progress | paused | completed
+  currentLang       String                   @default("en") // en | th | zh
+  currentStage      Int                      @default(1) // 1..4
+  activeSpeakerRole String                   @default("mother") // mother | son | father
+  elapsedEnSec      Int                      @default(0)
+  elapsedThSec      Int                      @default(0)
+  elapsedZhSec      Int                      @default(0)
+  scenarioTwist     String?
+  familyScore       Int                      @default(0)
+  summary           String?
+  startedAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  completedAt       DateTime?
+  turns             LessonTurn[]
+  participantStats  SessionParticipantStat[]
+}
+
+model LessonTurn {
+  id             String        @id @default(cuid())
+  sessionId      String
+  session        LessonSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  language       String        // en | th | zh
+  stage          Int           @default(1)
+  sender         String        // ai | participant | system
+  profileId      String?
+  profile        Profile?      @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  targetText     String
+  transcription  String?
+  russianText    String?
+  isError        Boolean       @default(false)
+  correctionData String?       // JSON { explanationRu, correctPhrase, repeatPrompt, followUpPrompt }
+  score          Int?
+  createdAt      DateTime      @default(now())
+}
+
+model SessionParticipantStat {
+  id           String        @id @default(cuid())
+  sessionId    String
+  session      LessonSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  profileId    String
+  profile      Profile       @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  scoreEn      Int           @default(0)
+  scoreTh      Int           @default(0)
+  scoreZh      Int           @default(0)
+  turnsCount   Int           @default(0)
+  pointsEarned Int           @default(0)
+  feedbackRu   String?
+
+  @@unique([sessionId, profileId])
+}
+
+model VocabWord {
+  id                   String      @id @default(cuid())
+  language             String      // en | th | zh
+  weekNumber           Int         @default(1)
+  original             String
+  translationRu        String
+  transcription        String
+  toneInfo             String?
+  exampleSentence      String
+  exampleTranslationRu String
+  dialogueExample      String?
+  category             String      @default("general")
+  difficulty           Int         @default(1)
+  userVocabs           UserVocab[]
+}
+
+model UserVocab {
+  id             String    @id @default(cuid())
+  profileId      String
+  profile        Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  wordId         String
+  word           VocabWord @relation(fields: [wordId], references: [id], onDelete: Cascade)
+  status         String    @default("new") // new | learning | review | mastered
+  easeFactor     Float     @default(2.5)
+  intervalDays   Int       @default(0)
+  repetitions    Int       @default(0)
+  lapses         Int       @default(0)
+  nextReviewAt   DateTime  @default(now())
+  lastReviewedAt DateTime?
+
+  @@unique([profileId, wordId])
+}
+
+model MistakeRecord {
+  id             String   @id @default(cuid())
+  profileId      String
+  profile        Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  language       String   // en | th | zh
+  category       String   // tone | pronunciation | grammar | vocabulary
+  originalInput  String
+  expectedPhrase String
+  explanationRu  String
+  resolved       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+}
+
+model Scenario {
+  id                 String @id @default(cuid())
+  slug               String @unique
+  titleRu            String
+  category           String
+  difficulty         Int    @default(1)
+  descriptionRu      String
+  settingRu          String
+  aiRoleRu           String
+  rolesJson          String // JSON { mother, son, father }
+  twistsJson         String // JSON string[]
+  starterPhrasesJson String // JSON Record<'en' | 'th' | 'zh', ScenarioStarterPhrase[]>
+}
+
+model AssessmentAttempt {
+  id             String   @id @default(cuid())
+  profileId      String
+  profile        Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  language       String   // en | th | zh
+  weekNumber     Int
+  comprehension  Int
+  vocabulary     Int
+  fluency        Int
+  pronunciation  Int
+  grammar        Int
+  dialogue       Int
+  problemSolving Int
+  overallScore   Int
+  levelBefore    String
+  levelAfter     String
+  promoted       Boolean  @default(false)
+  transcriptJson String   // JSON array of Q&A pairs
+  feedbackRu     String
+  createdAt      DateTime @default(now())
+}
+
+model Achievement {
+  id          String               @id @default(cuid())
+  code        String               @unique
+  titleRu     String
+  descriptionRu String
+  icon        String
+  points      Int                  @default(25)
+  scope       String               @default("personal") // personal | family
+  unlocks     ProfileAchievement[]
+}
+
+model ProfileAchievement {
+  id            String      @id @default(cuid())
+  profileId     String
+  profile       Profile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  achievementId String
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  unlockedAt    DateTime    @default(now())
+
+  @@unique([profileId, achievementId])
+}
+
+model AiUsageLog {
+  id               String   @id @default(cuid())
+  endpoint         String
+  model            String
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  estimatedCostUsd Float    @default(0)
+  cached           Boolean  @default(false)
+  createdAt        DateTime @default(now())
+}
+
+model AiCache {
+  key       String   @id
+  kind      String   // text | audio
+  payload   String
+  mimeType  String?
+  createdAt DateTime @default(now())
+}
