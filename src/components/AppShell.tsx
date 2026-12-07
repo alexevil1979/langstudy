@@ -16,6 +16,7 @@ import {
   Sparkles,
   AlertTriangle,
   Play,
+  HelpCircle,
 } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { href: '/vocabulary', label: 'Словарь и SRS', icon: Layers, accent: 'bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400' },
   { href: '/scenarios', label: 'Сценарии', icon: Theater, accent: 'bg-violet-100 text-violet-600 dark:bg-violet-950/70 dark:text-violet-400' },
   { href: '/assessments', label: 'Контроль знаний', icon: Award, accent: 'bg-rose-100 text-rose-600 dark:bg-rose-950/70 dark:text-rose-400' },
+  { href: '/guide', label: 'Как пользоваться', icon: HelpCircle, accent: 'bg-teal-100 text-teal-600 dark:bg-teal-950/70 dark:text-teal-400' },
   { href: '/admin', label: 'Управление', icon: Settings, accent: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
 ];
 
@@ -199,6 +201,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <AlertTriangle className="w-5 h-5" />
               </Link>
             )}
+            <Link
+              href="/guide"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400"
+              aria-label="Как пользоваться"
+              title="Как пользоваться"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </Link>
             <button
               type="button"
               onClick={toggleTheme}
