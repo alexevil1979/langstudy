@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth';
 
 const createWordSchema = z.object({
   language: z.enum(['en', 'th', 'zh']),
@@ -17,6 +18,8 @@ const createWordSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const profileId = req.nextUrl.searchParams.get('profileId') || 'mother';
     const language = req.nextUrl.searchParams.get('language');
@@ -60,6 +63,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const parsed = createWordSchema.safeParse(body);

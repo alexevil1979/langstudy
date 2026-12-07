@@ -17,8 +17,11 @@ import {
   AlertTriangle,
   Play,
   HelpCircle,
+  LogOut,
+  Shield,
 } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
+import { useAuth } from './PinGate';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Главная', icon: Home, accent: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400' },
@@ -28,12 +31,13 @@ const NAV_ITEMS = [
   { href: '/scenarios', label: 'Сценарии', icon: Theater, accent: 'bg-violet-100 text-violet-600 dark:bg-violet-950/70 dark:text-violet-400' },
   { href: '/assessments', label: 'Контроль знаний', icon: Award, accent: 'bg-rose-100 text-rose-600 dark:bg-rose-950/70 dark:text-rose-400' },
   { href: '/guide', label: 'Как пользоваться', icon: HelpCircle, accent: 'bg-teal-100 text-teal-600 dark:bg-teal-950/70 dark:text-teal-400' },
-  { href: '/admin', label: 'Управление', icon: Settings, accent: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+  { href: '/admin', label: 'Управление', icon: Settings, accent: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300', adminOnly: true },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
+  const { user, logout } = useAuth();
   const [aiStatus, setAiStatus] = useState<{
     geminiConfigured: boolean;
     budgetStatus?: string;
@@ -41,6 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } | null>(null);
 
   useEffect(() => {
+    if (!user) return;
     fetch('/api/dashboard')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -53,7 +58,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {});
-  }, [pathname]);
+  }, [pathname, user]);
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || user?.isAdmin);
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row">
@@ -91,7 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 p-3.5 space-y-1.5 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
@@ -118,7 +125,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200/70 dark:border-slate-800/80 space-y-3">
+        <div className="p-4 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
+          {user && (
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800/70 text-xs">
+              <Link href={`/profiles/${user.profileId}`} className="flex items-center gap-2 min-w-0">
+                <span className="text-xl shrink-0">{user.avatarEmoji}</span>
+                <div className="min-w-0">
+                  <div className="font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-1">
+                    <span>{user.name}</span>
+                    {user.isAdmin && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-600 text-white text-[9px] font-black uppercase">
+                        <Shield className="w-2.5 h-2.5" /> Админ
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500 truncate">@{user.username}</div>
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                title="Выйти из аккаунта"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {aiStatus && (
             <div className="text-xs rounded-2xl p-3 bg-slate-50 dark:bg-slate-900/90 border border-slate-200/70 dark:border-slate-800 space-y-1">
               <div className="flex items-center justify-between gap-2 font-bold">
@@ -141,7 +175,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   ? aiStatus.aiModel || 'gemini-3.5-flash-lite'
                   : 'Автономная методика'}
               </p>
-              {aiStatus.budgetStatus && aiStatus.budgetStatus !== 'ok' && (
+              {user?.isAdmin && aiStatus.budgetStatus && aiStatus.budgetStatus !== 'ok' && (
                 <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold pt-1">
                   <AlertTriangle className="w-3.5 h-3.5" />
                   <span>
@@ -157,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={toggleTheme}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
           >
             {theme === 'light' ? (
               <>
@@ -183,20 +217,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               FLA
             </div>
             <div>
-              <div className="font-display font-black text-sm leading-none">FAMILY ACADEMY</div>
+              <div className="font-display font-black text-sm leading-none">
+                {user ? `${user.avatarEmoji} ${user.name}` : 'FAMILY ACADEMY'}
+              </div>
               <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
-                🇬🇧 EN · 🇹🇭 TH · 🇨🇳 ZH
+                {user?.isAdmin ? 'Администратор · EN · TH · ZH' : '🇬🇧 EN · 🇹🇭 TH · 🇨🇳 ZH'}
               </div>
             </div>
           </Link>
-          <div className="flex items-center gap-2">
-            {aiStatus?.geminiConfigured && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                AI
-              </span>
-            )}
-            {aiStatus?.budgetStatus && aiStatus.budgetStatus !== 'ok' && (
+          <div className="flex items-center gap-1.5">
+            {user?.isAdmin && aiStatus?.budgetStatus && aiStatus.budgetStatus !== 'ok' && (
               <Link href="/admin" className="text-amber-500" title="Внимание: бюджет AI">
                 <AlertTriangle className="w-5 h-5" />
               </Link>
@@ -217,6 +247,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-amber-400" />}
             </button>
+            {user && (
+              <button
+                type="button"
+                onClick={logout}
+                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-rose-500"
+                aria-label="Выйти"
+                title="Выйти"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </header>
 
@@ -227,7 +268,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Floating Bottom Tab Navigation */}
       <nav className="lg:hidden fixed bottom-2 inset-x-2 z-30 bg-white/95 dark:bg-[#11172A]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-lg flex justify-around py-1.5 px-1">
-        {NAV_ITEMS.slice(0, 6).map((item) => {
+        {visibleNavItems.slice(0, user?.isAdmin ? 6 : 7).map((item) => {
           const Icon = item.icon;
           const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
           return (
@@ -245,17 +286,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           );
         })}
-        <Link
-          href="/admin"
-          className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl text-[10px] font-bold transition ${
-            pathname.startsWith('/admin')
-              ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <Settings className="w-4 h-4" />
-          <span>Ещё</span>
-        </Link>
+        {user?.isAdmin && (
+          <Link
+            href="/admin"
+            className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl text-[10px] font-bold transition ${
+              pathname.startsWith('/admin')
+                ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+            <span>Админ</span>
+          </Link>
+        )}
       </nav>
     </div>
   );

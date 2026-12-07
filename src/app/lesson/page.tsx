@@ -13,6 +13,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { useAuth } from '@/components/PinGate';
 import { ProfileRole } from '@/data/types';
 
 interface ProfileSummary {
@@ -55,10 +56,11 @@ type FilterOwner = 'all' | 'mother' | 'son' | 'father' | 'family';
 
 export default function LessonLauncherPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [mode, setMode] = useState<'personal' | 'family'>('personal');
-  const [ownerId, setOwnerId] = useState<ProfileRole>('mother');
+  const [ownerId, setOwnerId] = useState<ProfileRole>(user?.profileId ?? 'mother');
   const [focusLang, setFocusLang] = useState<FocusLang>('all');
   const [selectedWeek, setSelectedWeek] = useState(1);
   const [familyDefaultWeek, setFamilyDefaultWeek] = useState(1);

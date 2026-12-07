@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { hashPassword, requireAdmin, requireAuth, sanitizeProfile } from '@/lib/auth';
 
 const updateProfileSchema = z.object({
   name: z.string().min(1).max(50).optional(),
@@ -13,9 +14,12 @@ const updateProfileSchema = z.object({
   targetTh: z.string().min(1).max(20).optional(),
   levelZh: z.string().min(1).max(20).optional(),
   targetZh: z.string().min(1).max(20).optional(),
+  newPassword: z.string().min(6).max(64).optional(),
 });
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { id } = await context.params;
     const profile = await prisma.profile.findUnique({
@@ -63,7 +67,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
 
     return NextResponse.json({
       profile: {
-        ...profile,
+        ...sanitizeProfile(profile),
         vocabBreakdown,
       },
     });
@@ -74,19 +78,25 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
   try {
     const { id } = await context.params;
     const body = await req.json();
     const parsed = updateProfileSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Некорректные данные профиля' }, { status: 400 });
+      return NextResponse.json({ error: 'Некорректные данные профиля (пароль минимум 6 символов)' }, { status: 400 });
     }
 
+    const { newPassword, ...rest } = parsed.data;
     const updated = await prisma.profile.update({
       where: { id },
-      data: parsed.data,
+      data: {
+        ...rest,
+        ...(newPassword ? { passwordHash: hashPassword(newPassword) } : {}),
+      },
     });
-    return NextResponse.json({ profile: updated });
+    return NextResponse.json({ profile: sanitizeProfile(updated) });
   } catch (err) {
     console.error('PATCH /api/profiles/[id] error:', err);
     return NextResponse.json({ error: 'Не удалось обновить профиль' }, { status: 500 });

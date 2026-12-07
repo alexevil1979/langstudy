@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { SpeakButtons, VoicePracticeWidget } from '@/components/VoiceControls';
 import { CircularProgressRing, ConfettiBurst } from '@/components/EdTechUI';
+import { useAuth } from '@/components/PinGate';
 import { LanguageCode, ProfileRole } from '@/data/types';
 
 interface AssessmentAttempt {
@@ -112,8 +113,9 @@ const CHECKPOINT_PROMPTS: Record<LanguageCode, PromptItem[]> = {
 };
 
 export default function AssessmentsPage() {
+  const { user } = useAuth();
   const [attempts, setAttempts] = useState<AssessmentAttempt[]>([]);
-  const [profileId, setProfileId] = useState<ProfileRole>('mother');
+  const [profileId, setProfileId] = useState<ProfileRole>(user?.profileId ?? 'mother');
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [weekNumber, setWeekNumber] = useState(4);
 

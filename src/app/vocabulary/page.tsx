@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { SpeakButtons, VoicePracticeWidget } from '@/components/VoiceControls';
 import { ConfettiBurst, ToneVisualizerBadge } from '@/components/EdTechUI';
+import { useAuth } from '@/components/PinGate';
 import { LanguageCode, ProfileRole } from '@/data/types';
 
 interface UserVocabItem {
@@ -56,7 +57,8 @@ const LANG_STRIPE: Record<LanguageCode, string> = {
 };
 
 export default function VocabularyPage() {
-  const [profileId, setProfileId] = useState<ProfileRole>('mother');
+  const { user } = useAuth();
+  const [profileId, setProfileId] = useState<ProfileRole>(user?.profileId ?? 'mother');
   const [language, setLanguage] = useState<LanguageCode | ''>('');
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<UserVocabItem[]>([]);

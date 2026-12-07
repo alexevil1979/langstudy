@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth, sanitizeProfile } from '@/lib/auth';
 import { generateTutorTurn } from '@/lib/ai/gemini';
 import { JointScenarioData, LanguageCode, LanguageWeekData, ProfileRole } from '@/data/types';
 
@@ -14,6 +15,8 @@ const createSessionSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const profileId = req.nextUrl.searchParams.get('profileId');
     const mode = req.nextUrl.searchParams.get('mode');
@@ -34,7 +37,15 @@ export async function GET(req: NextRequest) {
         _count: { select: { turns: true } },
       },
     });
-    return NextResponse.json({ sessions });
+    return NextResponse.json({
+      sessions: sessions.map((s) => ({
+        ...s,
+        participantStats: s.participantStats.map((ps) => ({
+          ...ps,
+          profile: sanitizeProfile(ps.profile),
+        })),
+      })),
+    });
   } catch (err) {
     console.error('GET /api/sessions error:', err);
     return NextResponse.json({ error: 'Не удалось загрузить историю занятий' }, { status: 500 });
@@ -42,6 +53,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = createSessionSchema.safeParse(body);

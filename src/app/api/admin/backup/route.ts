@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAdmin, sanitizeProfile } from '@/lib/auth';
 
 export async function GET() {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
   try {
     const [settings, profiles, sessions, turns, stats, userVocabs, mistakes, assessments, profileAchievements] =
       await Promise.all([
@@ -20,7 +23,7 @@ export async function GET() {
       exportedAt: new Date().toISOString(),
       version: 1,
       settings: settings ? { ...settings, pinHash: undefined } : null,
-      profiles,
+      profiles: profiles.map((p) => sanitizeProfile(p)),
       sessions,
       turns,
       stats,
@@ -43,6 +46,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
   try {
     const payload = await req.json();
     if (!payload || payload.version !== 1 || !Array.isArray(payload.profiles)) {

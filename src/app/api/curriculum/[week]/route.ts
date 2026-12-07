@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAdmin, requireAuth } from '@/lib/auth';
 
 const patchWeekSchema = z.object({
   title: z.string().min(2).max(200).optional(),
@@ -11,6 +12,8 @@ const patchWeekSchema = z.object({
 });
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ week: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { week } = await context.params;
     const weekNumber = Number(week);
@@ -44,6 +47,8 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ week: 
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ week: string }> }) {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
   try {
     const { week } = await context.params;
     const weekNumber = Number(week);

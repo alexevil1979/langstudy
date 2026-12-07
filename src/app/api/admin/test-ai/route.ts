@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAdmin } from '@/lib/auth';
 import {
   isGeminiConfigured,
   isGeminiProxyConfigured,
@@ -8,6 +9,8 @@ import {
 } from '@/lib/ai/gemini';
 
 export async function POST() {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
   try {
     if (!isGeminiConfigured()) {
       return NextResponse.json({

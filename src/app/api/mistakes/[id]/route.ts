@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth';
 import { unlockAchievementForProfile } from '@/lib/achievements';
 
 const patchMistakeSchema = z.object({
@@ -8,6 +9,8 @@ const patchMistakeSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { id } = await context.params;
     const body = await req.json();

@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuth, sanitizeProfile } from '@/lib/auth';
 import { getMonthlyAiUsageSummary } from '@/lib/ai/pricing';
 import { isGeminiConfigured } from '@/lib/ai/gemini';
 
 export async function GET() {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const [
       settings,
@@ -144,7 +147,7 @@ export async function GET() {
         const activePersonal =
           activePersonalSessions.find((s) => s.ownerProfileId === p.id) ?? null;
         return {
-          ...p,
+          ...sanitizeProfile(p),
           vocabStats: vocabStatsByProfile[p.id] ?? { total: 0, mastered: 0, learning: 0 },
           unresolvedMistakes: p._count.mistakes,
           activePersonalSession: activePersonal,
@@ -172,9 +175,15 @@ export async function GET() {
       totalFamilyHours,
       targetTotalHours: 468,
       recentSessions,
-      recentAchievements: achievements,
+      recentAchievements: achievements.map((a) => ({
+        ...a,
+        profile: sanitizeProfile(a.profile),
+      })),
       allAchievementsCount: allAchievements.length,
-      weakSpots: mistakeCounts,
+      weakSpots: mistakeCounts.map((m) => ({
+        ...m,
+        profile: sanitizeProfile(m.profile),
+      })),
     });
   } catch (err) {
     console.error('GET /api/dashboard error:', err);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth';
 import { generateTutorTurn } from '@/lib/ai/gemini';
 import { unlockAchievementForFamily, unlockAchievementForProfile } from '@/lib/achievements';
 import { LanguageCode, LanguageWeekData, ParticipantTasks, ProfileRole, ScenarioStarterPhrase } from '@/data/types';
@@ -14,6 +15,8 @@ const scenarioTurnSchema = z.object({
 });
 
 export async function GET(req: NextRequest, context: { params: Promise<{ slug: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { slug } = await context.params;
     const s = await prisma.scenario.findUnique({ where: { slug } });
@@ -53,6 +56,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ slug: s
 }
 
 export async function POST(req: NextRequest, context: { params: Promise<{ slug: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { slug } = await context.params;
     const body = await req.json();
@@ -113,7 +118,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
         familyQuiz: [],
       },
       turnCount: parsed.data.turnIndex,
-      aiModel: settings?.aiModel ?? 'gemini-2.5-flash',
+      aiModel: settings?.aiModel ?? 'gemini-3.5-flash-lite',
       economyMode: settings?.economyMode ?? false,
       aiDifficulty: settings?.aiDifficulty ?? 'adaptive',
       recentMistakesRu: [],

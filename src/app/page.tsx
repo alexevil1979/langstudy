@@ -32,6 +32,7 @@ import {
 } from 'recharts';
 import { SpeakButtons } from '@/components/VoiceControls';
 import { CefrPassportBar, CircularProgressRing, ToneVisualizerBadge } from '@/components/EdTechUI';
+import { useAuth } from '@/components/PinGate';
 import { LanguageCode } from '@/data/types';
 
 interface SamplePhrase {
@@ -171,6 +172,7 @@ const PROFILE_THEMES: Record<string, { bar: string; badge: string; ring: string;
 
 export default function HomePage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [startingFamily, setStartingFamily] = useState(false);
@@ -307,8 +309,12 @@ export default function HomePage() {
     },
   ];
 
-  // Put mother, son, father in clean readable order
+  // Put logged-in user first, then mother, son, father
   const orderedProfiles = [...data.profiles].sort((a, b) => {
+    if (user) {
+      if (a.id === user.profileId) return -1;
+      if (b.id === user.profileId) return 1;
+    }
     const order: Record<string, number> = { mother: 0, son: 1, father: 2 };
     return (order[a.id] ?? 9) - (order[b.id] ?? 9);
   });
@@ -459,8 +465,13 @@ export default function HomePage() {
                           {p.avatarEmoji}
                         </span>
                         <div>
-                          <div className="font-extrabold text-base group-hover:text-indigo-600 transition flex items-center gap-2">
+                          <div className="font-extrabold text-base group-hover:text-indigo-600 transition flex items-center gap-2 flex-wrap">
                             <span>{p.name}</span>
+                            {user?.profileId === p.id && (
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-indigo-600 text-white">
+                                Это вы
+                              </span>
+                            )}
                             <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                               Нед. {p.currentWeek ?? 1}
                             </span>

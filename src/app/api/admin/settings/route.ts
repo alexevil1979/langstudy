@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { hashPin } from '@/lib/auth';
+import { hashPin, requireAdmin } from '@/lib/auth';
 import { SUPPORTED_GEMINI_MODELS, getMonthlyAiUsageSummary } from '@/lib/ai/pricing';
 import { isGeminiConfigured } from '@/lib/ai/gemini';
 
@@ -23,6 +23,8 @@ const updateSettingsSchema = z.object({
 });
 
 export async function GET() {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
   try {
     const [settings, recentUsage, cacheCount] = await Promise.all([
       prisma.familySettings.findUnique({ where: { id: 'default' } }),
@@ -54,6 +56,8 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const parsed = updateSettingsSchema.safeParse(body);

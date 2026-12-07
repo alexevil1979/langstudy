@@ -5,6 +5,7 @@ import { WEEKS_13_TO_104 } from '../src/data/curriculum-weeks-13-104';
 import { SCENARIOS } from '../src/data/scenarios';
 import { INITIAL_ACHIEVEMENTS } from '../src/data/achievements';
 import { CurriculumWeekInput } from '../src/data/types';
+import { hashPassword } from '../src/lib/auth';
 
 const prisma = new PrismaClient();
 
@@ -34,10 +35,22 @@ async function main() {
   });
 
   // 2. Three Profiles (Father, Son, Mother)
+  const usernameMap: Record<'father' | 'son' | 'mother', string> = {
+    father: 'papa',
+    son: 'son',
+    mother: 'mama',
+  };
   for (const p of INITIAL_PROFILES) {
+    const existing = await prisma.profile.findUnique({ where: { id: p.id } });
+    const defaultLocalPass = hashPassword(
+      process.env.SEED_DEFAULT_PASSWORD || `dev-${usernameMap[p.id]}-local`
+    );
     await prisma.profile.upsert({
       where: { id: p.id },
       update: {
+        username: usernameMap[p.id],
+        isAdmin: p.id === 'father',
+        ...(existing?.passwordHash ? {} : { passwordHash: defaultLocalPass }),
         name: p.name,
         avatarEmoji: p.avatarEmoji,
         accentColor: p.accentColor,
@@ -51,6 +64,9 @@ async function main() {
       create: {
         id: p.id,
         role: p.role,
+        username: usernameMap[p.id],
+        passwordHash: defaultLocalPass,
+        isAdmin: p.id === 'father',
         name: p.name,
         avatarEmoji: p.avatarEmoji,
         accentColor: p.accentColor,

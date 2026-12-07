@@ -2,45 +2,74 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
   SESSION_COOKIE_NAME,
-  createSessionToken,
-  isSessionAuthenticated,
-  verifyPin,
+  createUserSessionToken,
+  getCurrentAuthUser,
+  verifyPassword,
 } from '@/lib/auth';
 
 export async function GET() {
   try {
-    const settings = await prisma.familySettings.findUnique({ where: { id: 'default' } });
-    const requirePin = Boolean(settings?.requirePin && settings?.pinHash);
-    const authenticated = !requirePin || (await isSessionAuthenticated());
-
+    const user = await getCurrentAuthUser();
     return NextResponse.json({
-      requirePin,
-      authenticated,
+      authenticated: Boolean(user),
+      user,
     });
   } catch (err) {
     console.error('GET /api/auth error:', err);
-    return NextResponse.json({ requirePin: false, authenticated: true });
+    return NextResponse.json({ authenticated: false, user: null }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const { pin } = (await req.json()) as { pin?: string };
-    const settings = await prisma.familySettings.findUnique({ where: { id: 'default' } });
+    const body = (await req.json().catch(() => ({}))) as {
+      username?: string;
+      password?: string;
+    };
 
-    if (!settings?.requirePin || !settings.pinHash) {
-      return NextResponse.json({ ok: true, authenticated: true });
+    const username = (body.username || '').trim().toLowerCase();
+    const password = (body.password || '').trim();
+
+    if (!username || !password) {
+      return NextResponse.json(
+        { ok: false, error: 'Введите логин и пароль' },
+        { status: 400 }
+      );
     }
 
-    if (!pin || !verifyPin(pin, settings.pinHash)) {
-      return NextResponse.json({ ok: false, error: 'Неверный семейный ПИН-код' }, { status: 401 });
+    const profile = await prisma.profile.findUnique({
+      where: { username },
+      select: {
+        id: true,
+        username: true,
+        passwordHash: true,
+        name: true,
+        avatarEmoji: true,
+        isAdmin: true,
+      },
+    });
+
+    if (!profile || !profile.passwordHash || !verifyPassword(password, profile.passwordHash)) {
+      return NextResponse.json(
+        { ok: false, error: 'Неверный логин или пароль' },
+        { status: 401 }
+      );
     }
 
-    const token = createSessionToken();
-    const res = NextResponse.json({ ok: true, authenticated: true });
+    const token = createUserSessionToken(profile.id, Boolean(profile.isAdmin));
+    const user = {
+      profileId: profile.id as 'father' | 'son' | 'mother',
+      username: profile.username || profile.id,
+      name: profile.name,
+      avatarEmoji: profile.avatarEmoji,
+      isAdmin: Boolean(profile.isAdmin),
+    };
+
+    const res = NextResponse.json({ ok: true, authenticated: true, user });
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
       path: '/',
       maxAge: 30 * 24 * 60 * 60,
     });
@@ -52,7 +81,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE() {
-  const res = NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true, authenticated: false });
   res.cookies.delete(SESSION_COOKIE_NAME);
   return res;
 }

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Theater, Shuffle, Send, RefreshCw, Dice5, CornerDownRight } from 'lucide-react';
 import { SpeakButtons, VoicePracticeWidget } from '@/components/VoiceControls';
 import { AiCoachOrb } from '@/components/EdTechUI';
+import { useAuth } from '@/components/PinGate';
 import { LanguageCode, ParticipantTasks, ProfileRole, ScenarioStarterPhrase } from '@/data/types';
 
 interface ScenarioItem {
@@ -49,10 +50,11 @@ function getCategoryVisual(category: string): { emoji: string; gradient: string 
 }
 
 export default function ScenariosPage() {
+  const { user } = useAuth();
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
   const [selected, setSelected] = useState<ScenarioItem | null>(null);
   const [language, setLanguage] = useState<LanguageCode>('en');
-  const [speakerRole, setSpeakerRole] = useState<ProfileRole>('mother');
+  const [speakerRole, setSpeakerRole] = useState<ProfileRole>(user?.profileId ?? 'mother');
   const [activeTwist, setActiveTwist] = useState('');
   const [roleSwapped, setRoleSwapped] = useState(false);
   const [turns, setTurns] = useState<TurnBubble[]>([]);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth, sanitizeProfile } from '@/lib/auth';
 import { promoteLevelIfEarned } from '@/lib/ai/gemini';
 import { unlockAchievementForProfile } from '@/lib/achievements';
 
@@ -43,6 +44,8 @@ function scoreAnswer(ans: string, hint: string, voiceScore?: number): number {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const profileId = req.nextUrl.searchParams.get('profileId');
     const attempts = await prisma.assessmentAttempt.findMany({
@@ -52,7 +55,10 @@ export async function GET(req: NextRequest) {
     });
 
     const profiles = await prisma.profile.findMany();
-    return NextResponse.json({ attempts, profiles });
+    return NextResponse.json({
+      attempts: attempts.map((a) => ({ ...a, profile: sanitizeProfile(a.profile) })),
+      profiles: profiles.map((p) => sanitizeProfile(p)),
+    });
   } catch (err) {
     console.error('GET /api/assessments error:', err);
     return NextResponse.json({ error: 'Ошибка загрузки контрольных испытаний' }, { status: 500 });
@@ -60,6 +66,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const parsed = submitAssessmentSchema.safeParse(body);
@@ -149,7 +157,10 @@ export async function POST(req: NextRequest) {
 
     await unlockAchievementForProfile(profileId, 'checkpoint_passed');
 
-    return NextResponse.json({ attempt }, { status: 201 });
+    return NextResponse.json(
+      { attempt: { ...attempt, profile: sanitizeProfile(attempt.profile) } },
+      { status: 201 }
+    );
   } catch (err) {
     console.error('POST /api/assessments error:', err);
     return NextResponse.json({ error: 'Ошибка оценки испытания' }, { status: 500 });

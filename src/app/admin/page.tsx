@@ -11,7 +11,10 @@ import {
   CheckCircle2,
   AlertTriangle,
   RotateCcw,
+  ShieldAlert,
+  KeyRound,
 } from 'lucide-react';
+import { useAuth } from '@/components/PinGate';
 
 interface AdminSettings {
   familyName: string;
@@ -32,6 +35,8 @@ interface AdminSettings {
 
 interface AdminProfile {
   id: string;
+  username?: string;
+  isAdmin?: boolean;
   name: string;
   bio: string;
   pedagogicalNotes: string;
@@ -55,6 +60,7 @@ const WEEKDAYS = [
 ];
 
 export default function AdminPage() {
+  const { user } = useAuth();
   const [tab, setTab] = useState<'profiles' | 'schedule' | 'content' | 'ai' | 'backup'>('profiles');
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [profiles, setProfiles] = useState<AdminProfile[]>([]);
@@ -73,7 +79,7 @@ export default function AdminPage() {
   } | null>(null);
   const [cacheCount, setCacheCount] = useState(0);
 
-  const [newPin, setNewPin] = useState('');
+  const [passwordDrafts, setPasswordDrafts] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState('');
   const [testAiResult, setTestAiResult] = useState<{ ok: boolean; messageRu: string; models?: string[] } | null>(null);
 
@@ -116,16 +122,19 @@ export default function AdminPage() {
   }
 
   useEffect(() => {
-    loadAll();
-  }, []);
+    if (user?.isAdmin) {
+      loadAll();
+    }
+  }, [user]);
 
   useEffect(() => {
+    if (!user?.isAdmin) return;
     fetch(`/api/curriculum/${editWeekNum}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.week?.title) setEditWeekTitle(d.week.title);
       });
-  }, [editWeekNum]);
+  }, [editWeekNum, user]);
 
   function flash(msg: string) {
     setStatusMsg(msg);
@@ -222,6 +231,26 @@ export default function AdminPage() {
     loadAll();
   }
 
+  async function updateUserPassword(profileId: string, name: string) {
+    const newPassword = (passwordDrafts[profileId] || '').trim();
+    if (newPassword.length < 6) {
+      flash('Пароль должен содержать не менее 6 символов');
+      return;
+    }
+    const res = await fetch(`/api/profiles/${profileId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newPassword }),
+    });
+    if (res.ok) {
+      setPasswordDrafts((prev) => ({ ...prev, [profileId]: '' }));
+      flash(`Пароль для «${name}» обновлён!`);
+    } else {
+      const e = await res.json().catch(() => ({}));
+      flash(e.error || 'Не удалось обновить пароль');
+    }
+  }
+
   function toggleDay(dayId: number) {
     if (!settings) return;
     const current = settings.scheduleDays;
@@ -232,6 +261,23 @@ export default function AdminPage() {
       const next = [...current.slice(-2), dayId].sort((a, b) => a - b);
       setSettings({ ...settings, scheduleDays: next });
     }
+  }
+
+  if (!user?.isAdmin) {
+    return (
+      <div className="studio-card max-w-lg mx-auto p-8 text-center space-y-4 mt-8">
+        <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center">
+          <ShieldAlert className="w-7 h-7" />
+        </div>
+        <h1 className="text-xl font-black">Доступ только для администратора</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Раздел управления школой, AI-настройками и паролями открыт только для аккаунта Отца (<code className="font-mono">papa</code>).
+        </p>
+        <Link href="/" className="btn-3d btn-3d-primary px-5 py-2.5 text-xs">
+          Вернуться на главную
+        </Link>
+      </div>
+    );
   }
 
   if (!settings) {
@@ -247,7 +293,7 @@ export default function AdminPage() {
             Административная панель
           </h1>
           <p className="text-sm text-slate-500">
-            Профили, расписание, материалы, модели Gemini AI, расходы, ПИН-код и резервные копии
+            Профили, расписание, материалы, модели Gemini AI, расходы, пароли и резервные копии
           </p>
         </div>
         {statusMsg && (
@@ -266,7 +312,7 @@ export default function AdminPage() {
             ['schedule', '2. Расписание и языки'],
             ['content', '3. Программа и слова'],
             ['ai', '4. AI и бюджет'],
-            ['backup', '5. Уроки, PIN и бэкап'],
+            ['backup', '5. Уроки, пароли и бэкап'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -714,34 +760,57 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* Tab 5: Unfinished Lessons, PIN Security & Backup */}
+      {/* Tab 5: Unfinished Lessons, Account Passwords & Backup */}
       {tab === 'backup' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="glass-card p-5 space-y-4">
-            <h2 className="font-bold">Семейный ПИН-код и защита доступа</h2>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={settings.requirePin}
-                onChange={(e) => setSettings({ ...settings, requirePin: e.target.checked })}
-              />
-              <span>Запрашивать ПИН-код при открытии приложения</span>
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="password"
-                value={newPin}
-                onChange={(e) => setNewPin(e.target.value)}
-                placeholder="Новый ПИН (4–12 символов)"
-                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-              <button
-                type="button"
-                onClick={() => saveSettings(newPin ? { newPin } : undefined)}
-                className="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold"
-              >
-                Сохранить PIN
-              </button>
+          <div className="studio-card p-5 space-y-4">
+            <h2 className="font-extrabold flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-indigo-600" />
+              Аккаунты и смена паролей семьи
+            </h2>
+            <p className="text-xs text-slate-500">
+              Все участники входят по личному логину и паролю. Как администратор, вы можете в любой момент задать новый пароль любому члену семьи.
+            </p>
+            <div className="space-y-3">
+              {profiles.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 space-y-2"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold">
+                      {p.name} (<code className="font-mono text-indigo-600 dark:text-indigo-400">{p.username || p.id}</code>)
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        p.isAdmin
+                          ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                          : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {p.isAdmin ? 'Администратор' : 'Участник'}
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={passwordDrafts[p.id] || ''}
+                      onChange={(e) =>
+                        setPasswordDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                      }
+                      placeholder="Новый пароль (мин. 6 символов)"
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => updateUserPassword(p.id, p.name)}
+                      className="btn-3d btn-3d-primary px-3.5 py-2 text-xs shrink-0"
+                    >
+                      Сменить
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 

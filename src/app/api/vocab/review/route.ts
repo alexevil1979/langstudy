@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth';
 import { calculateSm2 } from '@/lib/srs';
 import { unlockAchievementForProfile } from '@/lib/achievements';
 
@@ -10,6 +11,8 @@ const reviewSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const parsed = reviewSchema.safeParse(body);

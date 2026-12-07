@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth, sanitizeProfile } from '@/lib/auth';
 import { unlockAchievementForFamily, unlockAchievementForProfile } from '@/lib/achievements';
 import { LanguageWeekData } from '@/data/types';
 
@@ -23,6 +24,8 @@ const LANG_NAMES_RU: Record<string, string> = {
 };
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { id } = await context.params;
     const session = await prisma.lessonSession.findUnique({
@@ -46,8 +49,19 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
     const settings = await prisma.familySettings.findUnique({ where: { id: 'default' } });
 
     return NextResponse.json({
-      session,
-      profiles,
+      session: {
+        ...session,
+        ownerProfile: session.ownerProfile ? sanitizeProfile(session.ownerProfile) : null,
+        turns: session.turns.map((t) => ({
+          ...t,
+          profile: t.profile ? sanitizeProfile(t.profile) : null,
+        })),
+        participantStats: session.participantStats.map((ps) => ({
+          ...ps,
+          profile: sanitizeProfile(ps.profile),
+        })),
+      },
+      profiles: profiles.map((p) => sanitizeProfile(p)),
       settings: settings
         ? {
             blockMinutes: settings.blockMinutes,
@@ -77,6 +91,8 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { id } = await context.params;
     const body = await req.json();
@@ -303,7 +319,14 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     });
 
     return NextResponse.json({
-      session: updated,
+      session: {
+        ...updated,
+        ownerProfile: updated.ownerProfile ? sanitizeProfile(updated.ownerProfile) : null,
+        participantStats: updated.participantStats.map((ps) => ({
+          ...ps,
+          profile: sanitizeProfile(ps.profile),
+        })),
+      },
       unlockedAchievements,
     });
   } catch (err) {
@@ -313,6 +336,8 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 }
 
 export async function DELETE(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const { id } = await context.params;
     await prisma.lessonSession.delete({ where: { id } });

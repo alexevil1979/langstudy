@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth';
 import { generateTutorTurn } from '@/lib/ai/gemini';
 import { JointScenarioData, LanguageCode, LanguageWeekData, ProfileRole } from '@/data/types';
 
@@ -14,6 +15,8 @@ const tutorRequestSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const parsed = tutorRequestSchema.safeParse(body);

@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuth, sanitizeProfile } from '@/lib/auth';
 
 export async function GET() {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
   try {
     const profiles = await prisma.profile.findMany({
       include: {
@@ -15,7 +18,7 @@ export async function GET() {
         },
       },
     });
-    return NextResponse.json({ profiles });
+    return NextResponse.json({ profiles: profiles.map((p) => sanitizeProfile(p)) });
   } catch (err) {
     console.error('GET /api/profiles error:', err);
     return NextResponse.json({ error: 'Не удалось загрузить профили' }, { status: 500 });
