@@ -20,7 +20,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "recharts": "^2.15.3",
-    "undici": "^8.14.1",
+    "undici": "^6.29.2",
     "zod": "^3.25.0"
   },
   "devDependencies": {
