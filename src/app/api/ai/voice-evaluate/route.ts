@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     const settings = await prisma.familySettings.findUnique({ where: { id: 'default' } });
     const result = await evaluateVoiceAttempt({
       ...parsed.data,
-      aiModel: settings?.aiModel ?? 'gemini-2.5-flash',
+      aiModel: settings?.aiModel ?? 'gemini-3.5-flash-lite',
     });
 
     // Unlock first voice reply achievement & award pronunciation points

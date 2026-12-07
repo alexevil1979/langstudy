@@ -21,7 +21,7 @@ async function main() {
       scheduleDays: JSON.stringify([1, 3, 5]), // Пн, Ср, Пт
       scheduleTime: '19:00',
       blockMinutes: 30,
-      aiModel: 'gemini-2.5-flash',
+      aiModel: 'gemini-3.5-flash-lite',
       ttsModel: 'gemini-3.8-flash-tts',
       useGeminiTts: false,
       economyMode: false,

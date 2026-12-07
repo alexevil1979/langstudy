@@ -13,7 +13,7 @@ model FamilySettings {
   scheduleDays     String   @default("[1,3,5]") // JSON array of weekdays (1=Mon..7=Sun)
   scheduleTime     String   @default("19:00")
   blockMinutes     Int      @default(30)
-  aiModel          String   @default("gemini-2.5-flash")
+  aiModel          String   @default("gemini-3.5-flash-lite")
   ttsModel         String   @default("gemini-3.8-flash-tts")
   useGeminiTts     Boolean  @default(false)
   economyMode      Boolean  @default(false)

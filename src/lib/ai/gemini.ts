@@ -1,10 +1,72 @@
 import crypto from 'crypto';
 import { GoogleGenAI, Type } from '@google/genai';
+import { ProxyAgent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
 import { prisma } from '@/lib/prisma';
 import { estimateCostUsd } from './pricing';
 import { wrapPcmInWav } from './wav';
 import { LocalTutorContext, TutorTurnOutput, runLocalTutor } from './local-tutor';
 import { LanguageCode, ProfileRole } from '@/data/types';
+
+let proxyFetchPatched = false;
+const proxyAgentCache = new Map<string, ProxyAgent>();
+
+function getProxyUrls(): string[] {
+  const raw = process.env.GEMINI_PROXY_URL || process.env.HTTPS_PROXY || '';
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function isGeminiProxyConfigured(): boolean {
+  return getProxyUrls().length > 0;
+}
+
+function getOrCreateProxyAgent(proxyUrl: string): ProxyAgent {
+  let agent = proxyAgentCache.get(proxyUrl);
+  if (!agent) {
+    agent = new ProxyAgent(proxyUrl);
+    proxyAgentCache.set(proxyUrl, agent);
+  }
+  return agent;
+}
+
+function extractRequestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+function ensureGeminiProxyFetch(): void {
+  if (proxyFetchPatched || getProxyUrls().length === 0) return;
+  proxyFetchPatched = true;
+
+  const originalFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = extractRequestUrl(input);
+    const proxies = getProxyUrls();
+    if (!url.includes('generativelanguage.googleapis.com') || proxies.length === 0) {
+      return originalFetch(input, init);
+    }
+
+    let lastError: unknown;
+    for (const proxyUrl of proxies) {
+      try {
+        const agent = getOrCreateProxyAgent(proxyUrl);
+        const undiciInit: UndiciRequestInit = {
+          ...(init as unknown as UndiciRequestInit),
+          dispatcher: agent,
+        };
+        const res = await undiciFetch(url, undiciInit);
+        return res as unknown as Response;
+      } catch (err) {
+        lastError = err;
+        console.warn(`Gemini proxy ${proxyUrl} failed, trying next if available:`, err);
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('All configured Gemini proxies failed');
+  };
+}
 
 export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -13,6 +75,7 @@ export function isGeminiConfigured(): boolean {
 
 function getClient(): GoogleGenAI | null {
   if (!isGeminiConfigured()) return null;
+  ensureGeminiProxyFetch();
   return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY!.trim() });
 }
 
@@ -417,13 +480,18 @@ export async function synthesizeSpeech(params: {
     if (!rawBase64) return { mode: 'browser_tts' };
 
     const rawBuf = Buffer.from(rawBase64, 'base64');
-    const wavBuf = wrapPcmInWav(rawBuf, 24000, 1, 16);
-    const wavBase64 = wavBuf.toString('base64');
+    const isAlreadyWav =
+      Boolean(inline?.mimeType?.toLowerCase().includes('wav')) ||
+      rawBuf.subarray(0, 4).toString('ascii') === 'RIFF';
+    const wavBase64 = isAlreadyWav
+      ? rawBase64
+      : wrapPcmInWav(rawBuf, 24000, 1, 16).toString('base64');
+    const outMime = isAlreadyWav ? (inline?.mimeType || 'audio/wav') : 'audio/wav';
 
     await prisma.aiCache.upsert({
       where: { key: cacheKey },
-      update: { payload: wavBase64, mimeType: 'audio/wav' },
-      create: { key: cacheKey, kind: 'audio', payload: wavBase64, mimeType: 'audio/wav' },
+      update: { payload: wavBase64, mimeType: outMime },
+      create: { key: cacheKey, kind: 'audio', payload: wavBase64, mimeType: outMime },
     });
 
     await prisma.aiUsageLog.create({
@@ -440,7 +508,7 @@ export async function synthesizeSpeech(params: {
     return {
       mode: 'audio',
       audioBase64: wavBase64,
-      mimeType: 'audio/wav',
+      mimeType: outMime,
       cached: false,
     };
   } catch (err) {
@@ -469,6 +537,29 @@ export async function listAvailableGeminiModels(): Promise<{ ok: boolean; models
       ok: false,
       models: [],
       error: err instanceof Error ? err.message : 'Ошибка подключения к Gemini API',
+    };
+  }
+}
+
+export async function testGeminiGeneration(model: string): Promise<{ ok: boolean; reply?: string; error?: string }> {
+  const client = getClient();
+  if (!client) {
+    return { ok: false, error: 'GEMINI_API_KEY не задан на сервере (.env).' };
+  }
+  try {
+    const response = await client.models.generateContent({
+      model,
+      contents: 'Ответь одним словом: OK',
+    });
+    const text = (response.text || '').trim();
+    if (!text) {
+      return { ok: false, error: `Модель ${model} вернула пустой ответ.` };
+    }
+    return { ok: true, reply: text };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : `Ошибка генерации для модели ${model}`,
     };
   }
 }

@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       jointScenario,
       turnCount: langTurnCount,
       mistakeCount: recentMistakes.length,
-      aiModel: settings?.aiModel ?? 'gemini-2.5-flash',
+      aiModel: settings?.aiModel ?? 'gemini-3.5-flash-lite',
       economyMode: settings?.economyMode ?? false,
       aiDifficulty: settings?.aiDifficulty ?? 'adaptive',
       recentMistakesRu: recentMistakes.map((m) => `${m.expectedPhrase} (${m.explanationRu})`),
