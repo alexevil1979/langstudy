@@ -11,8 +11,7 @@ const config: Config = {
     extend: {
       fontFamily: {
         sans: [
-          'Inter',
-          'Segoe UI',
+          'var(--font-sans)',
           'Noto Sans',
           'Noto Sans Thai',
           'Noto Sans SC',
@@ -20,6 +19,15 @@ const config: Config = {
           'system-ui',
           'sans-serif',
         ],
+        display: [
+          'var(--font-display)',
+          'var(--font-sans)',
+          'Noto Sans Thai',
+          'Noto Sans SC',
+          'system-ui',
+          'sans-serif',
+        ],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       colors: {
         brand: {
@@ -33,6 +41,10 @@ const config: Config = {
           700: '#164de1',
           800: '#183fb6',
           900: '#19398f',
+        },
+        canvas: {
+          light: '#FBF9F5',
+          dark: '#0B1020',
         },
       },
     },

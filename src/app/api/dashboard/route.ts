@@ -80,6 +80,21 @@ export async function GET() {
     const totalFamilyMinutes = profiles.reduce((acc, p) => acc + p.totalMinutes, 0);
     const totalFamilyHours = Number((totalFamilyMinutes / 3 / 60).toFixed(1)); // avg hours per participant
 
+    const enParsed = currentWeek ? JSON.parse(currentWeek.enData) : null;
+    const thParsed = currentWeek ? JSON.parse(currentWeek.thData) : null;
+    const zhParsed = currentWeek ? JSON.parse(currentWeek.zhData) : null;
+
+    const pickSample = (parsed: { expressions?: Array<{ original: string; transcription: string; translationRu: string; toneInfo?: string }> } | null) => {
+      const first = parsed?.expressions?.[0];
+      if (!first) return null;
+      return {
+        original: first.original,
+        transcription: first.transcription,
+        translationRu: first.translationRu,
+        toneInfo: first.toneInfo ?? null,
+      };
+    };
+
     return NextResponse.json({
       settings: settings
         ? {
@@ -104,9 +119,12 @@ export async function GET() {
             moduleTitle: currentWeek.moduleTitle,
             title: currentWeek.title,
             isCheckpoint: currentWeek.isCheckpoint,
-            enTopic: JSON.parse(currentWeek.enData).topic,
-            thTopic: JSON.parse(currentWeek.thData).topic,
-            zhTopic: JSON.parse(currentWeek.zhData).topic,
+            enTopic: enParsed.topic,
+            thTopic: thParsed.topic,
+            zhTopic: zhParsed.topic,
+            enSample: pickSample(enParsed),
+            thSample: pickSample(thParsed),
+            zhSample: pickSample(zhParsed),
           }
         : null,
       completedInCurrentWeek,

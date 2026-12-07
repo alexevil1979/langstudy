@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Play, RotateCcw, Clock, CheckCircle2, Trash2 } from 'lucide-react';
+import { Play, RotateCcw, Clock, CheckCircle2, Trash2, Sparkles } from 'lucide-react';
 
 interface SessionRow {
   id: string;
@@ -70,28 +70,56 @@ export default function LessonLauncherPage() {
   const completed = sessions.filter((s) => s.status === 'completed');
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-pop-in">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Совместный семейный урок (90 минут)</h1>
+          <h1 className="text-2xl sm:text-3xl font-black">Совместный семейный урок (90 минут)</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            30 мин Английский → 30 мин Тайский → 30 мин Китайский для Мамы, Сына и Отца вместе
+            Один общий класс для 🌸 Мамы, 🧑‍🚀 Сына и 👨‍💻 Отца с адаптацией AI под каждого
           </p>
         </div>
       </div>
 
+      {/* 3-Language Structure Timeline */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="studio-card p-4 border-l-4 border-l-sky-500 flex items-center gap-3">
+          <span className="text-2xl">🇬🇧</span>
+          <div>
+            <div className="font-extrabold text-sm">Блок 1 · Английский (30 мин)</div>
+            <div className="text-xs text-slate-500">Разговорная речь и аудирование</div>
+          </div>
+        </div>
+        <div className="studio-card p-4 border-l-4 border-l-amber-500 flex items-center gap-3">
+          <span className="text-2xl">🇹🇭</span>
+          <div>
+            <div className="font-extrabold text-sm">Блок 2 · Тайский (30 мин)</div>
+            <div className="text-xs text-slate-500">5 тонов, вежливость и письмо</div>
+          </div>
+        </div>
+        <div className="studio-card p-4 border-l-4 border-l-rose-500 flex items-center gap-3">
+          <span className="text-2xl">🇨🇳</span>
+          <div>
+            <div className="font-extrabold text-sm">Блок 3 · Китайский (30 мин)</div>
+            <div className="text-xs text-slate-500">Pinyin, 4 тона и иероглифы</div>
+          </div>
+        </div>
+      </div>
+
       {/* Start New Lesson Card */}
-      <div className="glass-card p-6 space-y-4">
-        <h2 className="font-bold text-lg">Запустить новое совместное занятие</h2>
+      <div className="studio-card p-6 space-y-4 border-t-4 border-t-indigo-600">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-5 h-5 text-indigo-600" />
+          <h2 className="font-black text-lg">Запустить новое совместное занятие</h2>
+        </div>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-4">
           <div className="flex-1 space-y-1.5">
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
               Выберите учебную неделю (1–104):
             </label>
             <select
               value={selectedWeek}
               onChange={(e) => setSelectedWeek(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              className="w-full px-4 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
             >
               {Array.from({ length: 104 }, (_, i) => i + 1).map((w) => (
                 <option key={w} value={w}>
@@ -105,10 +133,10 @@ export default function LessonLauncherPage() {
             type="button"
             onClick={startNewSession}
             disabled={creating}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition disabled:opacity-60"
+            className="btn-3d btn-3d-primary px-6 py-3.5 text-sm"
           >
             <Play className="w-4 h-4 fill-current" />
-            <span>{creating ? 'Запускаем...' : 'Начать урок (90 мин)'}</span>
+            <span>{creating ? 'Запускаем класс...' : 'Начать урок (90 мин)'}</span>
           </button>
         </div>
       </div>
@@ -116,16 +144,16 @@ export default function LessonLauncherPage() {
       {/* Unfinished Lessons to Restore */}
       {unfinished.length > 0 && (
         <div className="space-y-3">
-          <h2 className="font-bold text-lg text-emerald-700 dark:text-emerald-400">
-            Незавершённые уроки (можно восстановить с места паузы)
+          <h2 className="font-black text-lg text-emerald-700 dark:text-emerald-400">
+            Незавершённые уроки (можно продолжить с места паузы)
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {unfinished.map((s) => {
               const totalMin = Math.round((s.elapsedEnSec + s.elapsedThSec + s.elapsedZhSec) / 60);
               return (
-                <div key={s.id} className="glass-card p-4 flex items-center justify-between gap-3">
+                <div key={s.id} className="studio-card p-4 flex items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="font-bold text-sm">
+                    <div className="font-extrabold text-sm">
                       Неделя {s.weekNumber} · Урок {s.sessionIndex}/3
                     </div>
                     <div className="text-xs text-slate-500 flex items-center gap-2">
@@ -137,10 +165,7 @@ export default function LessonLauncherPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Link
-                      href={`/lesson/${s.id}`}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                    >
+                    <Link href={`/lesson/${s.id}`} className="btn-3d btn-3d-emerald px-3.5 py-2 text-xs">
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Продолжить</span>
                     </Link>
@@ -162,11 +187,11 @@ export default function LessonLauncherPage() {
 
       {/* Completed Lessons History */}
       <div className="space-y-3">
-        <h2 className="font-bold text-lg">История завершённых занятий</h2>
+        <h2 className="font-black text-lg">История завершённых занятий</h2>
         {loading ? (
           <div className="text-sm text-slate-500">Загрузка...</div>
         ) : completed.length === 0 ? (
-          <div className="glass-card p-6 text-sm text-slate-500">
+          <div className="studio-card p-6 text-sm text-slate-500">
             Пока нет завершённых занятий. Запустите первый урок выше!
           </div>
         ) : (
@@ -175,14 +200,14 @@ export default function LessonLauncherPage() {
               <Link
                 key={s.id}
                 href={`/lesson/${s.id}`}
-                className="glass-card p-4 hover:border-brand-400 transition space-y-1.5"
+                className="studio-card p-4 hover:border-indigo-400 transition space-y-1.5"
               >
-                <div className="flex items-center justify-between font-semibold text-sm">
+                <div className="flex items-center justify-between font-bold text-sm">
                   <span className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                     Неделя {s.weekNumber} · Урок {s.sessionIndex}/3
                   </span>
-                  <span className="text-brand-600 dark:text-brand-400">{s.familyScore}/100</span>
+                  <span className="text-indigo-600 dark:text-indigo-400">{s.familyScore}/100</span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">{s.summary}</p>
               </Link>

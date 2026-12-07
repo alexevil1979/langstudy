@@ -3,6 +3,7 @@
 import React, { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, AlertCircle, Award, BookOpen } from 'lucide-react';
+import { CefrPassportBar } from '@/components/EdTechUI';
 
 interface ProfileDetail {
   id: string;
@@ -87,40 +88,46 @@ export default function ProfileDetailPage({
   }
 
   if (!profile) {
-    return <div className="p-8 text-center text-sm text-slate-500">Загрузка профиля...</div>;
+    return (
+      <div className="studio-card p-8 text-center text-sm text-slate-500">
+        Загружаем языковой паспорт...
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-6">
-      <Link href="/" className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline">
+    <div className="space-y-6 animate-pop-in">
+      <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline">
         <ArrowLeft className="w-3.5 h-3.5" /> На главную панель
       </Link>
 
       {/* Header */}
-      <div className="glass-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="studio-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 border-t-4 border-t-indigo-600">
         <div className="flex items-start gap-4">
-          <span className="text-5xl">{profile.avatarEmoji}</span>
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold">{profile.name}</h1>
+          <span className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-4xl shadow-inner shrink-0">
+            {profile.avatarEmoji}
+          </span>
+          <div className="space-y-1.5">
+            <h1 className="text-2xl sm:text-3xl font-black">{profile.name}</h1>
             <p className="text-sm text-slate-600 dark:text-slate-300">{profile.bio}</p>
-            <p className="text-xs text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/30 p-2.5 rounded-xl mt-2">
+            <p className="text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800 p-3 rounded-2xl mt-2">
               <strong>Методика AI для участника:</strong> {profile.pedagogicalNotes}
             </p>
           </div>
         </div>
 
         <div className="flex gap-3 shrink-0 text-center">
-          <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800">
-            <div className="text-xs text-slate-500">Баллы</div>
-            <div className="text-xl font-bold">{profile.points}</div>
+          <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800 min-w-[78px]">
+            <div className="text-[11px] font-bold text-slate-500">XP</div>
+            <div className="text-xl font-display font-black text-indigo-600 dark:text-indigo-400">{profile.points}</div>
           </div>
-          <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800">
-            <div className="text-xs text-slate-500">Темп речи</div>
-            <div className="text-xl font-bold">{profile.speechRate}×</div>
+          <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 min-w-[78px]">
+            <div className="text-[11px] font-bold text-slate-500">Темп</div>
+            <div className="text-xl font-display font-black">{profile.speechRate}×</div>
           </div>
-          <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800">
-            <div className="text-xs text-slate-500">Минут</div>
-            <div className="text-xl font-bold">{profile.totalMinutes}</div>
+          <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 min-w-[78px]">
+            <div className="text-[11px] font-bold text-slate-500">Минут</div>
+            <div className="text-xl font-display font-black">{profile.totalMinutes}</div>
           </div>
         </div>
       </div>
@@ -129,22 +136,17 @@ export default function ProfileDetailPage({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {(
           [
-            ['🇬🇧 Английский', profile.levelEn, profile.targetEn, profile.vocabBreakdown.en],
-            ['🇹🇭 Тайский', profile.levelTh, profile.targetTh, profile.vocabBreakdown.th],
-            ['🇨🇳 Китайский', profile.levelZh, profile.targetZh, profile.vocabBreakdown.zh],
+            ['en', profile.levelEn, profile.targetEn, profile.vocabBreakdown.en],
+            ['th', profile.levelTh, profile.targetTh, profile.vocabBreakdown.th],
+            ['zh', profile.levelZh, profile.targetZh, profile.vocabBreakdown.zh],
           ] as const
-        ).map(([title, lvl, target, stats]) => (
-          <div key={title} className="glass-card p-5 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold">{title}</span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-brand-100 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300 font-bold">
-                {lvl} → {target}
-              </span>
+        ).map(([code, lvl, target, stats]) => (
+          <div key={code} className="studio-card p-5 space-y-3">
+            <CefrPassportBar language={code} currentLevel={lvl} targetLevel={target} />
+            <div className="text-xs text-slate-500 pt-1">
+              Слов в словаре: <strong>{stats.total}</strong> · Изучается: <strong>{stats.learning}</strong> · Освоено: <strong>{stats.mastered}</strong>
             </div>
-            <div className="text-xs text-slate-500">
-              Слов в словаре: {stats.total} · Изучается: {stats.learning} · Освоено: {stats.mastered}
-            </div>
-            <Link href="/vocabulary" className="text-xs text-brand-600 hover:underline inline-block">
+            <Link href="/vocabulary" className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-block">
               Открыть личный словарь →
             </Link>
           </div>
@@ -153,19 +155,19 @@ export default function ProfileDetailPage({
 
       {/* Mistakes & Achievements */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="glass-card p-5 space-y-3">
-          <h2 className="font-bold flex items-center gap-2">
+        <div className="studio-card p-5 space-y-3">
+          <h2 className="font-extrabold flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-500" />
             Личные ошибки и слабые места
           </h2>
           {profile.mistakes.length === 0 ? (
             <p className="text-xs text-slate-500">Пока ошибок не зафиксировано.</p>
           ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
               {profile.mistakes.map((m) => (
                 <div
                   key={m.id}
-                  className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                  className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
                     m.resolved
                       ? 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-60'
                       : 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900'
@@ -179,16 +181,16 @@ export default function ProfileDetailPage({
                       <button
                         type="button"
                         onClick={() => resolveMistake(m.id)}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px]"
+                        className="btn-3d btn-3d-emerald px-3 py-1 text-[11px]"
                       >
                         Отработано ✓
                       </button>
                     ) : (
-                      <span className="text-emerald-600">Отработано</span>
+                      <span className="text-emerald-600 font-bold">Отработано</span>
                     )}
                   </div>
                   <div>Было: «{m.originalInput}»</div>
-                  <div className="font-semibold">Правильно: {m.expectedPhrase}</div>
+                  <div className="font-bold">Правильно: {m.expectedPhrase}</div>
                   <div className="text-slate-600 dark:text-slate-300">{m.explanationRu}</div>
                 </div>
               ))}
@@ -196,25 +198,25 @@ export default function ProfileDetailPage({
           )}
         </div>
 
-        <div className="glass-card p-5 space-y-3">
-          <h2 className="font-bold flex items-center gap-2">
+        <div className="studio-card p-5 space-y-3">
+          <h2 className="font-extrabold flex items-center gap-2">
             <Award className="w-4 h-4 text-violet-500" />
             Личные достижения
           </h2>
           {profile.achievements.length === 0 ? (
             <p className="text-xs text-slate-500">Первые награды появятся после начала занятий и голосовых ответов.</p>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {profile.achievements.map((a) => (
-                <div key={a.id} className="flex items-center justify-between p-3 rounded-xl bg-violet-50/60 dark:bg-violet-950/20 text-xs">
+                <div key={a.id} className="flex items-center justify-between p-3.5 rounded-2xl bg-violet-50/60 dark:bg-violet-950/20 border border-violet-200/60 dark:border-violet-900 text-xs">
                   <div className="flex items-center gap-2.5">
                     <span className="text-2xl">{a.achievement.icon}</span>
                     <div>
-                      <div className="font-bold">{a.achievement.titleRu}</div>
+                      <div className="font-extrabold">{a.achievement.titleRu}</div>
                       <div className="text-slate-500">{a.achievement.descriptionRu}</div>
                     </div>
                   </div>
-                  <span className="font-bold text-violet-600">+{a.achievement.points}</span>
+                  <span className="font-black text-violet-600">+{a.achievement.points}</span>
                 </div>
               ))}
             </div>
@@ -223,26 +225,26 @@ export default function ProfileDetailPage({
       </div>
 
       {/* Session & Assessment History */}
-      <div className="glass-card p-5 space-y-3">
-        <h2 className="font-bold flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-brand-500" />
+      <div className="studio-card p-5 space-y-3">
+        <h2 className="font-extrabold flex items-center gap-2">
+          <BookOpen className="w-4 h-4 text-indigo-500" />
           История участия в уроках
         </h2>
         {profile.sessionStats.length === 0 ? (
           <p className="text-xs text-slate-500">История занятий появится после первого урока.</p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
             {profile.sessionStats.map((st) => (
               <Link
                 key={st.id}
                 href={`/lesson/${st.session.id}`}
-                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs space-y-1 hover:border-brand-400 border border-transparent"
+                className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs space-y-1 hover:border-indigo-400 border border-slate-200/70 dark:border-slate-700 transition"
               >
-                <div className="font-bold flex items-center gap-1">
+                <div className="font-extrabold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                   Неделя {st.session.weekNumber} · Урок {st.session.sessionIndex}/3
                 </div>
-                <div>Реплик: {st.turnsCount} · Баллов: +{st.pointsEarned}</div>
+                <div>Реплик: {st.turnsCount} · Баллов: +{st.pointsEarned} XP</div>
               </Link>
             ))}
           </div>

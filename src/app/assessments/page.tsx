@@ -12,6 +12,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { SpeakButtons, VoicePracticeWidget } from '@/components/VoiceControls';
+import { CircularProgressRing, ConfettiBurst } from '@/components/EdTechUI';
 import { LanguageCode, ProfileRole } from '@/data/types';
 
 interface AssessmentAttempt {
@@ -120,6 +121,7 @@ export default function AssessmentsPage() {
   const [answers, setAnswers] = useState<Array<{ userAnswer: string; voiceScore?: number }>>([]);
   const [submitting, setSubmitting] = useState(false);
   const [latestResult, setLatestResult] = useState<AssessmentAttempt | null>(null);
+  const [confettiTrigger, setConfettiTrigger] = useState(0);
 
   async function load() {
     const res = await fetch('/api/assessments');
@@ -163,6 +165,9 @@ export default function AssessmentsPage() {
       if (res.ok) {
         const data = await res.json();
         setLatestResult(data.attempt);
+        if (data.attempt?.overallScore >= 75) {
+          setConfettiTrigger((c) => c + 1);
+        }
         setRunning(false);
         load();
       }
@@ -183,26 +188,28 @@ export default function AssessmentsPage() {
   const prompts = CHECKPOINT_PROMPTS[language];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-pop-in">
+      <ConfettiBurst trigger={confettiTrigger} />
+
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Award className="w-6 h-6 text-brand-600" />
+        <h1 className="text-2xl sm:text-3xl font-black flex items-center gap-2.5">
+          <Award className="w-7 h-7 text-rose-500" />
           Контроль знаний (каждые 4 недели)
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Реальные разговорные испытания по 7 критериям. Уровень повышается только при фактическом умении общаться (≥75 баллов).
+          Реальные разговорные испытания по 7 критериям. Уровень CEFR повышается только при фактическом умении общаться (≥75 баллов).
         </p>
       </div>
 
       {/* Config & Launch Card */}
-      <div className="glass-card p-5 space-y-4">
+      <div className="studio-card p-5 space-y-4 border-t-4 border-t-indigo-600">
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
           <div>
-            <label className="text-xs font-semibold text-slate-500">Участник</label>
+            <label className="text-xs font-bold text-slate-500">Участник</label>
             <select
               value={profileId}
               onChange={(e) => setProfileId(e.target.value as ProfileRole)}
-              className="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              className="w-full mt-1 px-3 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
             >
               <option value="mother">🌸 Мать</option>
               <option value="son">🧑‍🚀 Сын</option>
@@ -210,11 +217,11 @@ export default function AssessmentsPage() {
             </select>
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-500">Язык испытания</label>
+            <label className="text-xs font-bold text-slate-500">Язык испытания</label>
             <select
               value={language}
               onChange={(e) => setLanguage(e.target.value as LanguageCode)}
-              className="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              className="w-full mt-1 px-3 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
             >
               <option value="en">🇬🇧 Английский</option>
               <option value="th">🇹🇭 Тайский</option>
@@ -222,11 +229,11 @@ export default function AssessmentsPage() {
             </select>
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-500">Рубежная неделя</label>
+            <label className="text-xs font-bold text-slate-500">Рубежная неделя</label>
             <select
               value={weekNumber}
               onChange={(e) => setWeekNumber(Number(e.target.value))}
-              className="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              className="w-full mt-1 px-3 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
             >
               {Array.from({ length: 26 }, (_, i) => (i + 1) * 4).map((w) => (
                 <option key={w} value={w}>
@@ -238,7 +245,7 @@ export default function AssessmentsPage() {
           <button
             type="button"
             onClick={startTest}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+            className="btn-3d btn-3d-primary px-5 py-2.5 text-sm"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>Начать испытание</span>
@@ -248,15 +255,15 @@ export default function AssessmentsPage() {
 
       {/* Active Checkpoint Runner */}
       {running && (
-        <form onSubmit={submitTest} className="glass-card p-6 space-y-5 border-2 border-brand-500">
-          <h2 className="text-lg font-bold">
+        <form onSubmit={submitTest} className="studio-card p-6 space-y-5 border-2 border-indigo-500 animate-pop-in">
+          <h2 className="text-lg font-black">
             Разговорное испытание · Неделя {weekNumber} · {language.toUpperCase()}
           </h2>
           {prompts.map((p, idx) => (
-            <div key={idx} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 space-y-3">
-              <div className="font-semibold text-sm">{p.promptRu}</div>
+            <div key={idx} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 space-y-3">
+              <div className="font-extrabold text-sm">{p.promptRu}</div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-mono text-brand-600 dark:text-brand-400">{p.audioPrompt}</span>
+                <span className="font-mono text-indigo-600 dark:text-indigo-400">{p.audioPrompt}</span>
                 <SpeakButtons
                   text={p.audioPrompt}
                   language={language}
@@ -290,7 +297,7 @@ export default function AssessmentsPage() {
                     prev.map((item, i) => (i === idx ? { ...item, userAnswer: val } : item))
                   );
                 }}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                className="w-full px-4 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
               />
             </div>
           ))}
@@ -299,14 +306,14 @@ export default function AssessmentsPage() {
             <button
               type="button"
               onClick={() => setRunning(false)}
-              className="px-4 py-2 rounded-xl text-sm text-slate-500"
+              className="btn-3d btn-3d-neutral px-4 py-2 text-xs"
             >
               Отмена
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
+              className="btn-3d btn-3d-emerald px-6 py-2.5 text-sm"
             >
               {submitting ? 'Оцениваем...' : 'Завершить и оценить по 7 критериям'}
             </button>
@@ -316,17 +323,31 @@ export default function AssessmentsPage() {
 
       {/* Latest Result Breakdown */}
       {latestResult && (
-        <div className="glass-card p-6 bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-bold flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-              Результат: {latestResult.overallScore}/100
-            </h3>
-            <span className="px-3 py-1 rounded-full bg-white dark:bg-slate-900 text-xs font-bold">
-              Уровень: {latestResult.levelBefore} → {latestResult.levelAfter}
+        <div className="studio-card p-6 bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 space-y-4 animate-pop-in">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <CircularProgressRing
+                value={latestResult.overallScore}
+                max={100}
+                size={68}
+                strokeWidth={7}
+                colorClass={latestResult.overallScore >= 75 ? 'text-emerald-500' : 'text-amber-500'}
+                trackClass="text-slate-200 dark:text-slate-700"
+                label={`${latestResult.overallScore}`}
+                sublabel="/100"
+              />
+              <div>
+                <h3 className="text-lg font-black flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                  Итог рубежного испытания
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300">{latestResult.feedbackRu}</p>
+              </div>
+            </div>
+            <span className="px-3.5 py-1.5 rounded-full bg-white dark:bg-slate-900 text-xs font-extrabold border border-emerald-200 dark:border-emerald-800">
+              Уровень CEFR: {latestResult.levelBefore} → {latestResult.levelAfter}
             </span>
           </div>
-          <p className="text-sm">{latestResult.feedbackRu}</p>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-center text-xs">
             {[
               ['Понимание', latestResult.comprehension],
@@ -337,9 +358,9 @@ export default function AssessmentsPage() {
               ['Диалог', latestResult.dialogue],
               ['Задача', latestResult.problemSolving],
             ].map(([label, val]) => (
-              <div key={String(label)} className="p-2.5 rounded-xl bg-white dark:bg-slate-900">
-                <div className="text-slate-500">{label}</div>
-                <div className="text-lg font-bold mt-0.5">{val}</div>
+              <div key={String(label)} className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+                <div className="text-slate-500 font-semibold">{label}</div>
+                <div className="text-lg font-display font-black mt-0.5">{val}</div>
               </div>
             ))}
           </div>
@@ -348,8 +369,8 @@ export default function AssessmentsPage() {
 
       {/* Dynamics Chart & History */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="glass-card p-5 space-y-3">
-          <h3 className="font-bold">Динамика участника</h3>
+        <div className="studio-card p-5 space-y-3">
+          <h3 className="font-extrabold">Динамика участника</h3>
           {chartData.length === 0 ? (
             <p className="text-xs text-slate-500">
               После прохождения первых испытаний здесь появится график роста по всем рубежам.
@@ -362,27 +383,27 @@ export default function AssessmentsPage() {
                   <XAxis dataKey="name" fontSize={11} />
                   <YAxis domain={[0, 100]} fontSize={11} />
                   <Tooltip />
-                  <Line type="monotone" dataKey="Общий" stroke="#2563eb" strokeWidth={2} />
-                  <Line type="monotone" dataKey="Диалог" stroke="#10b981" strokeWidth={2} />
+                  <Line type="monotone" dataKey="Общий" stroke="#4f46e5" strokeWidth={2.5} />
+                  <Line type="monotone" dataKey="Диалог" stroke="#10b981" strokeWidth={2.5} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           )}
         </div>
 
-        <div className="glass-card p-5 space-y-3">
-          <h3 className="font-bold">История испытаний</h3>
+        <div className="studio-card p-5 space-y-3">
+          <h3 className="font-extrabold">История испытаний</h3>
           {attempts.length === 0 ? (
             <p className="text-xs text-slate-500">Испытаний пока нет.</p>
           ) : (
-            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
               {attempts.map((a) => (
-                <div key={a.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs space-y-1">
-                  <div className="flex justify-between font-bold">
+                <div key={a.id} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 text-xs space-y-1">
+                  <div className="flex justify-between font-extrabold">
                     <span>
                       {a.profile.avatarEmoji} {a.profile.name} · {a.language.toUpperCase()} · Нед.{a.weekNumber}
                     </span>
-                    <span>
+                    <span className="text-indigo-600 dark:text-indigo-400">
                       {a.overallScore}/100 ({a.levelBefore}→{a.levelAfter})
                     </span>
                   </div>
