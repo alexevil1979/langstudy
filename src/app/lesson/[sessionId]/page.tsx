@@ -22,6 +22,7 @@ import {
   Target,
   LayoutGrid,
   CornerDownRight,
+  GraduationCap,
 } from 'lucide-react';
 import { SpeakButtons, VoicePracticeWidget } from '@/components/VoiceControls';
 import { AiCoachOrb, ConfettiBurst, ToneVisualizerBadge } from '@/components/EdTechUI';
@@ -31,10 +32,15 @@ interface ProfileItem {
   id: ProfileRole;
   name: string;
   avatarEmoji: string;
+  bio?: string;
+  pedagogicalNotes?: string;
   speechRate: number;
   levelEn: string;
+  targetEn?: string;
   levelTh: string;
+  targetTh?: string;
   levelZh: string;
+  targetZh?: string;
 }
 
 interface TurnItem {
@@ -54,6 +60,10 @@ interface TurnItem {
 
 interface SessionDetail {
   id: string;
+  mode: 'personal' | 'family' | string;
+  ownerProfileId: string | null;
+  ownerProfile?: ProfileItem | null;
+  focusLanguage: 'all' | LanguageCode | string;
   weekNumber: number;
   sessionIndex: number;
   status: 'in_progress' | 'paused' | 'completed';
@@ -107,6 +117,12 @@ const STAGES = [
   { id: 4, label: '4. Квиз и финал' },
 ];
 
+const ROLE_LABELS_RU: Record<ProfileRole, string> = {
+  mother: '🌸 Мать',
+  son: '🧑‍🚀 Сын',
+  father: '👨‍💻 Отец',
+};
+
 function formatTimer(sec: number, blockSeconds: number) {
   const remaining = Math.max(0, blockSeconds - sec);
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
@@ -148,11 +164,11 @@ export default function JointLessonPage({
     unlockedAchievements: string[];
   } | null>(null);
 
-  // EdTech UX enhancements
   const [showTranscription, setShowTranscription] = useState(true);
   const [showTranslation, setShowTranslation] = useState(true);
   const [trainerMode, setTrainerMode] = useState<'focus' | 'grid'>('focus');
   const [focusIdx, setFocusIdx] = useState(0);
+  const [showAllLangsInSingleFocus, setShowAllLangsInSingleFocus] = useState(false);
   const [confettiTrigger, setConfettiTrigger] = useState(0);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -168,7 +184,11 @@ export default function JointLessonPage({
     if (data.session) {
       setCurrentLang(data.session.currentLang);
       setCurrentStage(data.session.currentStage);
-      setActiveSpeaker(data.session.activeSpeakerRole);
+      setActiveSpeaker(
+        data.session.mode === 'personal' && data.session.ownerProfileId
+          ? (data.session.ownerProfileId as ProfileRole)
+          : data.session.activeSpeakerRole
+      );
       setElapsed({
         en: data.session.elapsedEnSec,
         th: data.session.elapsedThSec,
@@ -194,6 +214,12 @@ export default function JointLessonPage({
     return () => clearInterval(timer);
   }, [session, isPaused, currentLang]);
 
+  const isPersonal = Boolean(session?.mode === 'personal' && session?.ownerProfileId);
+  const lockedRole: ProfileRole =
+    isPersonal && session?.ownerProfileId
+      ? (session.ownerProfileId as ProfileRole)
+      : activeSpeaker;
+
   // Auto-save progress every 15 seconds
   const saveProgress = useCallback(
     async (
@@ -213,7 +239,7 @@ export default function JointLessonPage({
           status: overrides?.status ?? (isPaused ? 'paused' : 'in_progress'),
           currentLang: overrides?.lang ?? currentLang,
           currentStage: overrides?.stage ?? currentStage,
-          activeSpeakerRole: overrides?.speaker ?? activeSpeaker,
+          activeSpeakerRole: isPersonal ? lockedRole : (overrides?.speaker ?? activeSpeaker),
           elapsedEnSec: elapsed.en,
           elapsedThSec: elapsed.th,
           elapsedZhSec: elapsed.zh,
@@ -234,7 +260,7 @@ export default function JointLessonPage({
         setTimeout(() => setSavingText(''), 1500);
       }
     },
-    [session, isPaused, currentLang, currentStage, activeSpeaker, elapsed, loadSession]
+    [session, isPaused, currentLang, currentStage, activeSpeaker, isPersonal, lockedRole, elapsed, loadSession]
   );
 
   useEffect(() => {
@@ -270,13 +296,13 @@ export default function JointLessonPage({
           action,
           language: overrideLang ?? currentLang,
           stage: overrideStage ?? currentStage,
-          speakerRole: activeSpeaker,
+          speakerRole: lockedRole,
           userInput: input,
         }),
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.nextSpeakerRole) {
+        if (!isPersonal && data.nextSpeakerRole) {
           setActiveSpeaker(data.nextSpeakerRole);
         }
         await loadSession();
@@ -314,7 +340,7 @@ export default function JointLessonPage({
     return (
       <div className="studio-card p-10 text-center space-y-2 animate-pulse">
         <div className="text-3xl">🎓</div>
-        <div className="text-sm font-semibold text-slate-500">Загружаем семейную классную комнату...</div>
+        <div className="text-sm font-semibold text-slate-500">Загружаем классную комнату...</div>
       </div>
     );
   }
@@ -323,25 +349,48 @@ export default function JointLessonPage({
   const langData =
     currentLang === 'en' ? week.enData : currentLang === 'th' ? week.thData : week.zhData;
   const langTurns = session.turns.filter((t) => t.language === currentLang);
-  const currentSpeakerObj = profiles.find((p) => p.id === activeSpeaker);
+  const currentSpeakerObj =
+    profiles.find((p) => p.id === lockedRole) ?? session.ownerProfile ?? undefined;
   const focusedExpr = langData.expressions[focusIdx] ?? langData.expressions[0];
+
+  const activeLevel =
+    currentLang === 'en'
+      ? currentSpeakerObj?.levelEn ?? 'A0'
+      : currentLang === 'th'
+        ? currentSpeakerObj?.levelTh ?? 'A0'
+        : currentSpeakerObj?.levelZh ?? 'A0';
+  const activeTarget =
+    currentLang === 'en'
+      ? currentSpeakerObj?.targetEn ?? 'B1'
+      : currentLang === 'th'
+        ? currentSpeakerObj?.targetTh ?? 'A2–B1'
+        : currentSpeakerObj?.targetZh ?? 'A2–B1';
+
+  const highlightSlow = (currentSpeakerObj?.speechRate ?? (lockedRole === 'mother' ? 0.75 : 1)) < 0.85;
+  const visibleLangs: LanguageCode[] =
+    isPersonal && session.focusLanguage !== 'all' && !showAllLangsInSingleFocus
+      ? [currentLang]
+      : LANG_ORDER;
 
   return (
     <div className="space-y-4 animate-pop-in">
       <ConfettiBurst trigger={confettiTrigger} />
 
-      {/* Compact Studio Header & 3x30m Timer Bar */}
+      {/* Compact Studio Header & Timer Bar */}
       <div className="studio-card p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-extrabold">
+                {isPersonal && currentSpeakerObj
+                  ? `${currentSpeakerObj.avatarEmoji} Персональный урок: ${currentSpeakerObj.name}`
+                  : '👨‍👩‍👦 Совместный семейный урок'}
+              </span>
               <span>{week.title}</span>
               <span>·</span>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold">
-                Занятие {session.sessionIndex}/3
-              </span>
+              <span>Занятие {session.sessionIndex}/3</span>
             </div>
-            <h1 className="text-lg sm:text-xl font-black flex flex-wrap items-center gap-2 mt-0.5">
+            <h1 className="text-lg sm:text-xl font-black flex flex-wrap items-center gap-2 mt-1">
               <span>{LANG_META[currentLang].label}:</span>
               <span className="text-indigo-600 dark:text-indigo-400">{langData.topic}</span>
             </h1>
@@ -384,38 +433,54 @@ export default function JointLessonPage({
           </div>
         </div>
 
-        {/* 3 Language Blocks (30 + 30 + 30 min) with Progress Strips */}
-        <div className="grid grid-cols-3 gap-2.5">
-          {LANG_ORDER.map((l) => {
-            const active = currentLang === l;
-            const meta = LANG_META[l];
-            const pct = Math.min(100, Math.round((elapsed[l] / Math.max(1, blockSec)) * 100));
-            return (
+        {/* Language Blocks (single focused language or all 3) */}
+        <div className="space-y-2">
+          <div className={`grid gap-2.5 ${visibleLangs.length === 1 ? 'grid-cols-1' : 'grid-cols-3'}`}>
+            {visibleLangs.map((l) => {
+              const active = currentLang === l;
+              const meta = LANG_META[l];
+              const pct = Math.min(100, Math.round((elapsed[l] / Math.max(1, blockSec)) * 100));
+              return (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => switchLanguage(l)}
+                  className={`p-3 rounded-2xl border text-left transition-all ${
+                    active
+                      ? meta.activeCls
+                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-extrabold truncate">{meta.label}</span>
+                    <span className={`text-xs font-mono font-bold ${active ? 'text-white/95' : 'text-slate-500'}`}>
+                      {formatTimer(elapsed[l], blockSec)}
+                    </span>
+                  </div>
+                  <div className={`w-full h-1.5 rounded-full mt-2 overflow-hidden ${active ? 'bg-white/25' : 'bg-slate-200 dark:bg-slate-700'}`}>
+                    <div
+                      className={`h-full rounded-full transition-all ${active ? meta.barCls : 'bg-indigo-500'}`}
+                      style={{ width: `${Math.max(4, pct)}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {isPersonal && session.focusLanguage !== 'all' && (
+            <div className="flex justify-end">
               <button
-                key={l}
                 type="button"
-                onClick={() => switchLanguage(l)}
-                className={`p-3 rounded-2xl border text-left transition-all ${
-                  active
-                    ? meta.activeCls
-                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
-                }`}
+                onClick={() => setShowAllLangsInSingleFocus((v) => !v)}
+                className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-extrabold truncate">{meta.label}</span>
-                  <span className={`text-xs font-mono font-bold ${active ? 'text-white/95' : 'text-slate-500'}`}>
-                    {formatTimer(elapsed[l], blockSec)}
-                  </span>
-                </div>
-                <div className={`w-full h-1.5 rounded-full mt-2 overflow-hidden ${active ? 'bg-white/25' : 'bg-slate-200 dark:bg-slate-700'}`}>
-                  <div
-                    className={`h-full rounded-full transition-all ${active ? meta.barCls : 'bg-indigo-500'}`}
-                    style={{ width: `${Math.max(4, pct)}%` }}
-                  />
-                </div>
+                {showAllLangsInSingleFocus
+                  ? 'Свернуть к выбранному языку'
+                  : 'Переключиться на другой язык урока →'}
               </button>
-            );
-          })}
+            </div>
+          )}
         </div>
 
         {/* 4 Stages + Display Toggles */}
@@ -479,14 +544,16 @@ export default function JointLessonPage({
               <Trophy className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-xl font-black">Совместное занятие завершено!</h2>
+              <h2 className="text-xl font-black">
+                {isPersonal ? 'Персональное занятие завершено!' : 'Совместное занятие завершено!'}
+              </h2>
               <p className="text-sm text-slate-600 dark:text-slate-300">
                 {completionInfo?.summary || session.summary}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className={`grid gap-3 ${isPersonal ? 'grid-cols-1 max-w-sm' : 'grid-cols-1 sm:grid-cols-3'}`}>
             {session.participantStats.map((ps) => (
               <div key={ps.profileId} className="p-3.5 rounded-2xl bg-white/90 dark:bg-slate-900/80 text-xs space-y-1 border border-emerald-200/70 dark:border-emerald-900">
                 <div className="font-extrabold text-sm">
@@ -517,52 +584,84 @@ export default function JointLessonPage({
         </div>
       )}
 
-      {/* Active Speaker Selector (Pass the Mic) */}
-      <div className="studio-card p-4 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-extrabold flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-indigo-500" />
-            Передача микрофона — сейчас отвечает:
-          </span>
-          <span className="text-slate-500">AI автоматически подстроит сложность и темп</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          {(['mother', 'son', 'father'] as ProfileRole[]).map((role) => {
-            const p = profiles.find((pr) => pr.id === role);
-            const selected = activeSpeaker === role;
-            const roleLevel =
-              currentLang === 'en' ? p?.levelEn : currentLang === 'th' ? p?.levelTh : p?.levelZh;
-            return (
-              <button
-                key={role}
-                type="button"
-                onClick={() => setActiveSpeaker(role)}
-                className={`p-3 rounded-2xl border text-left transition-all ${
-                  selected
-                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-indigo-700 shadow-md ring-2 ring-indigo-300 dark:ring-indigo-800'
-                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-sm">
-                    {p?.avatarEmoji} {p?.name}
-                  </span>
-                  <span
-                    className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
-                      selected ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700'
-                    }`}
-                  >
-                    {roleLevel || 'A0'}
-                  </span>
-                </div>
-                <p className={`text-[11px] mt-1 line-clamp-2 ${selected ? 'text-indigo-100' : 'text-slate-500'}`}>
-                  {langData.tasks[role]}
+      {/* Qualification Context Banner (Personal 1-on-1 vs Family Pass-the-Mic) */}
+      {isPersonal && currentSpeakerObj ? (
+        <div className="studio-card p-4 bg-gradient-to-r from-indigo-50/90 to-violet-50/80 dark:from-indigo-950/40 dark:to-violet-950/30 border-indigo-200/80 dark:border-indigo-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="w-12 h-12 rounded-2xl bg-white dark:bg-slate-900 flex items-center justify-center text-3xl shadow-sm shrink-0">
+              {currentSpeakerObj.avatarEmoji}
+            </span>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-extrabold text-sm flex items-center gap-1.5">
+                  <GraduationCap className="w-4 h-4 text-indigo-600" />
+                  Персональная траектория: {currentSpeakerObj.name}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[11px] font-extrabold">
+                  {currentLang.toUpperCase()}: {activeLevel} → {activeTarget}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-white/80 dark:bg-slate-900/70 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  Темп: {currentSpeakerObj.speechRate}×
+                </span>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-slate-200">
+                <strong>Ваша задача в этой теме:</strong> {langData.tasks[lockedRole]}
+              </p>
+              {currentSpeakerObj.pedagogicalNotes && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Методика AI: {currentSpeakerObj.pedagogicalNotes}
                 </p>
-              </button>
-            );
-          })}
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="studio-card p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-extrabold flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-indigo-500" />
+              Передача микрофона — сейчас отвечает:
+            </span>
+            <span className="text-slate-500">AI автоматически подстроит сложность и темп</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {(['mother', 'son', 'father'] as ProfileRole[]).map((role) => {
+              const p = profiles.find((pr) => pr.id === role);
+              const selected = activeSpeaker === role;
+              const roleLevel =
+                currentLang === 'en' ? p?.levelEn : currentLang === 'th' ? p?.levelTh : p?.levelZh;
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => setActiveSpeaker(role)}
+                  className={`p-3 rounded-2xl border text-left transition-all ${
+                    selected
+                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-indigo-700 shadow-md ring-2 ring-indigo-300 dark:ring-indigo-800'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold text-sm">
+                      {p?.avatarEmoji} {p?.name}
+                    </span>
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
+                        selected ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700'
+                      }`}
+                    >
+                      {roleLevel || 'A0'}
+                    </span>
+                  </div>
+                  <p className={`text-[11px] mt-1 line-clamp-2 ${selected ? 'text-indigo-100' : 'text-slate-500'}`}>
+                    {langData.tasks[role]}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Stage 2: Interactive Expression & Tone Trainer (Focus or Grid) */}
       {currentStage === 2 && (
@@ -643,7 +742,7 @@ export default function JointLessonPage({
                   <SpeakButtons
                     text={focusedExpr.original}
                     language={currentLang}
-                    highlightSlow={activeSpeaker === 'mother'}
+                    highlightSlow={highlightSlow}
                   />
                 </div>
               </div>
@@ -663,7 +762,7 @@ export default function JointLessonPage({
 
               <VoicePracticeWidget
                 language={currentLang}
-                speakerRole={activeSpeaker}
+                speakerRole={lockedRole}
                 expectedPhrase={focusedExpr.original}
                 expectedTranscription={focusedExpr.transcription}
                 toneInfo={focusedExpr.toneInfo}
@@ -721,7 +820,7 @@ export default function JointLessonPage({
                     <SpeakButtons
                       text={expr.original}
                       language={currentLang}
-                      highlightSlow={activeSpeaker === 'mother'}
+                      highlightSlow={highlightSlow}
                     />
                   </div>
 
@@ -744,7 +843,7 @@ export default function JointLessonPage({
 
                   <VoicePracticeWidget
                     language={currentLang}
-                    speakerRole={activeSpeaker}
+                    speakerRole={lockedRole}
                     expectedPhrase={expr.original}
                     expectedTranscription={expr.transcription}
                     toneInfo={expr.toneInfo}
@@ -780,8 +879,12 @@ export default function JointLessonPage({
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
               <AiCoachOrb
                 state={sending ? 'thinking' : 'idle'}
-                label="Семейный AI-наставник"
-                sublabel={`Сейчас говорит: ${currentSpeakerObj?.avatarEmoji ?? ''} ${currentSpeakerObj?.name ?? activeSpeaker}`}
+                label={isPersonal ? 'Личный AI-преподаватель' : 'Семейный AI-наставник'}
+                sublabel={
+                  isPersonal
+                    ? `1-на-1: ${currentSpeakerObj?.avatarEmoji ?? ''} ${currentSpeakerObj?.name ?? ''} (${activeLevel})`
+                    : `Сейчас говорит: ${currentSpeakerObj?.avatarEmoji ?? ''} ${currentSpeakerObj?.name ?? activeSpeaker}`
+                }
               />
               <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                 Реплик в блоке: {langTurns.length}
@@ -835,7 +938,7 @@ export default function JointLessonPage({
                           <SpeakButtons
                             text={t.targetText}
                             language={currentLang}
-                            highlightSlow={activeSpeaker === 'mother'}
+                            highlightSlow={highlightSlow}
                           />
                         </div>
                       )}
@@ -912,15 +1015,17 @@ export default function JointLessonPage({
                   <HelpCircle className="w-3.5 h-3.5" />
                   <span>Викторина</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={sending}
-                  onClick={() => callTutor('next_speaker')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 text-xs font-bold text-rose-800 dark:text-rose-300"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Следующий</span>
-                </button>
+                {!isPersonal && (
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => callTutor('next_speaker')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 text-xs font-bold text-rose-800 dark:text-rose-300"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Следующий</span>
+                  </button>
+                )}
               </div>
 
               {/* Quick-Reply Suggestion Chips */}
@@ -943,7 +1048,7 @@ export default function JointLessonPage({
               {/* Voice Input with Live Mic Waveform */}
               <VoicePracticeWidget
                 language={currentLang}
-                speakerRole={activeSpeaker}
+                speakerRole={lockedRole}
                 expectedPhrase={langData.expressions[0]?.original ?? ''}
                 expectedTranscription={langData.expressions[0]?.transcription}
                 toneInfo={langData.expressions[0]?.toneInfo}
@@ -961,7 +1066,7 @@ export default function JointLessonPage({
                   type="text"
                   value={textInput}
                   onChange={(e) => setTextInput(e.target.value)}
-                  placeholder={`Отвечает ${currentSpeakerObj?.name ?? activeSpeaker} на изучаемом языке...`}
+                  placeholder={`Отвечает ${currentSpeakerObj?.name ?? lockedRole} на изучаемом языке...`}
                   className="flex-1 px-4 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
@@ -986,17 +1091,27 @@ export default function JointLessonPage({
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 {week.jointScenario.settingRu}
               </p>
-              <div className="text-xs space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <div className="p-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
-                  <strong>🌸 Мать:</strong> {week.jointScenario.roles.mother}
+
+              {isPersonal ? (
+                <div className="text-xs space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800">
+                    <strong>{ROLE_LABELS_RU[lockedRole]} (ваша роль 1-на-1):</strong>{' '}
+                    {week.jointScenario.roles[lockedRole]}
+                  </div>
                 </div>
-                <div className="p-2 rounded-xl bg-violet-50/70 dark:bg-violet-950/30">
-                  <strong>🧑‍🚀 Сын:</strong> {week.jointScenario.roles.son}
+              ) : (
+                <div className="text-xs space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="p-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
+                    <strong>🌸 Мать:</strong> {week.jointScenario.roles.mother}
+                  </div>
+                  <div className="p-2 rounded-xl bg-violet-50/70 dark:bg-violet-950/30">
+                    <strong>🧑‍🚀 Сын:</strong> {week.jointScenario.roles.son}
+                  </div>
+                  <div className="p-2 rounded-xl bg-sky-50/70 dark:bg-sky-950/30">
+                    <strong>👨‍💻 Отец:</strong> {week.jointScenario.roles.father}
+                  </div>
                 </div>
-                <div className="p-2 rounded-xl bg-sky-50/70 dark:bg-sky-950/30">
-                  <strong>👨‍💻 Отец:</strong> {week.jointScenario.roles.father}
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="studio-card p-5 space-y-3">
@@ -1038,7 +1153,7 @@ export default function JointLessonPage({
                     <SpeakButtons
                       text={e.original}
                       language={currentLang}
-                      highlightSlow={activeSpeaker === 'mother'}
+                      highlightSlow={highlightSlow}
                     />
                   </div>
                 ))}

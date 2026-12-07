@@ -19,6 +19,7 @@ import {
   Theater,
   Map,
   Flame,
+  UserCheck,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -40,6 +41,38 @@ interface SamplePhrase {
   toneInfo?: string | null;
 }
 
+type FocusLang = 'all' | 'en' | 'th' | 'zh';
+
+interface DashboardProfile {
+  id: string;
+  role: string;
+  name: string;
+  avatarEmoji: string;
+  accentColor: string;
+  bio: string;
+  pedagogicalNotes: string;
+  speechRate: number;
+  levelEn: string;
+  targetEn: string;
+  levelTh: string;
+  targetTh: string;
+  levelZh: string;
+  targetZh: string;
+  points: number;
+  streakCount: number;
+  totalMinutes: number;
+  currentWeek: number;
+  vocabStats: { total: number; mastered: number; learning: number };
+  unresolvedMistakes: number;
+  activePersonalSession: {
+    id: string;
+    weekNumber: number;
+    focusLanguage: string;
+    currentLang: string;
+  } | null;
+  personalCompletedInWeek: number;
+}
+
 interface DashboardData {
   settings: {
     familyName: string;
@@ -50,26 +83,7 @@ interface DashboardData {
     currentWeek: number;
   };
   geminiConfigured: boolean;
-  profiles: Array<{
-    id: string;
-    role: string;
-    name: string;
-    avatarEmoji: string;
-    accentColor: string;
-    bio: string;
-    speechRate: number;
-    levelEn: string;
-    targetEn: string;
-    levelTh: string;
-    targetTh: string;
-    levelZh: string;
-    targetZh: string;
-    points: number;
-    streakCount: number;
-    totalMinutes: number;
-    vocabStats: { total: number; mastered: number; learning: number };
-    unresolvedMistakes: number;
-  }>;
+  profiles: DashboardProfile[];
   activeSession: {
     id: string;
     weekNumber: number;
@@ -99,6 +113,9 @@ interface DashboardData {
   targetTotalHours: number;
   recentSessions: Array<{
     id: string;
+    mode: string;
+    focusLanguage: string;
+    ownerProfile?: { id: string; name: string; avatarEmoji: string } | null;
     weekNumber: number;
     sessionIndex: number;
     familyScore: number;
@@ -131,21 +148,24 @@ const WEEKDAY_NAMES: Record<number, string> = {
   7: 'Вс',
 };
 
-const PROFILE_THEMES: Record<string, { bar: string; badge: string; ring: string }> = {
+const PROFILE_THEMES: Record<string, { bar: string; badge: string; ring: string; tagRu: string }> = {
   mother: {
     bar: 'from-rose-500 to-pink-500',
     badge: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
     ring: 'hover:border-rose-400',
+    tagRu: 'С нуля · Бережный темп 0.75×',
   },
   son: {
     bar: 'from-violet-500 to-indigo-500',
     badge: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800',
     ring: 'hover:border-violet-400',
+    tagRu: 'EN A2 игровой · TH/ZH с нуля',
   },
   father: {
     bar: 'from-sky-500 to-blue-600',
     badge: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
     ring: 'hover:border-sky-400',
+    tagRu: 'EN A2+ разговорный · TH/ZH с нуля',
   },
 };
 
@@ -153,7 +173,13 @@ export default function HomePage() {
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
+  const [startingFamily, setStartingFamily] = useState(false);
+  const [startingProfile, setStartingProfile] = useState<string | null>(null);
+  const [selectedLangByProfile, setSelectedLangByProfile] = useState<Record<string, FocusLang>>({
+    mother: 'all',
+    son: 'all',
+    father: 'all',
+  });
   const [todayWeekday, setTodayWeekday] = useState<number | null>(null);
 
   useEffect(() => {
@@ -166,20 +192,46 @@ export default function HomePage() {
       .finally(() => setLoading(false));
   }, []);
 
-  async function handleStartLesson() {
-    setStarting(true);
+  async function handleStartPersonalLesson(p: DashboardProfile) {
+    setStartingProfile(p.id);
     try {
+      const focusLanguage = selectedLangByProfile[p.id] ?? 'all';
       const res = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ weekNumber: data?.settings?.currentWeek ?? 1 }),
+        body: JSON.stringify({
+          mode: 'personal',
+          ownerProfileId: p.id,
+          focusLanguage,
+          weekNumber: p.currentWeek ?? data?.settings?.currentWeek ?? 1,
+        }),
       });
       const json = await res.json();
       if (json.session?.id) {
         router.push(`/lesson/${json.session.id}`);
       }
     } finally {
-      setStarting(false);
+      setStartingProfile(null);
+    }
+  }
+
+  async function handleStartFamilyLesson() {
+    setStartingFamily(true);
+    try {
+      const res = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'family',
+          weekNumber: data?.settings?.currentWeek ?? 1,
+        }),
+      });
+      const json = await res.json();
+      if (json.session?.id) {
+        router.push(`/lesson/${json.session.id}`);
+      }
+    } finally {
+      setStartingFamily(false);
     }
   }
 
@@ -188,9 +240,9 @@ export default function HomePage() {
       <div className="space-y-5 animate-pulse">
         <div className="h-52 rounded-3xl bg-slate-200/80 dark:bg-slate-800/70" />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="h-48 rounded-3xl bg-slate-200/80 dark:bg-slate-800/70" />
-          <div className="h-48 rounded-3xl bg-slate-200/80 dark:bg-slate-800/70" />
-          <div className="h-48 rounded-3xl bg-slate-200/80 dark:bg-slate-800/70" />
+          <div className="h-60 rounded-3xl bg-slate-200/80 dark:bg-slate-800/70" />
+          <div className="h-60 rounded-3xl bg-slate-200/80 dark:bg-slate-800/70" />
+          <div className="h-60 rounded-3xl bg-slate-200/80 dark:bg-slate-800/70" />
         </div>
       </div>
     );
@@ -219,7 +271,6 @@ export default function HomePage() {
     title: string;
     topic: string;
     sample?: SamplePhrase | null;
-    gradient: string;
     badgeCls: string;
     borderCls: string;
     desc: string;
@@ -230,7 +281,6 @@ export default function HomePage() {
       title: 'Английский',
       topic: data.currentWeek?.enTopic ?? 'Знакомство и базовый диалог',
       sample: data.currentWeek?.enSample,
-      gradient: 'from-sky-500 to-indigo-600',
       badgeCls: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
       borderCls: 'border-t-4 border-t-sky-500',
       desc: 'Живые диалоги, аудирование и естественные выражения без зубрёжки.',
@@ -241,7 +291,6 @@ export default function HomePage() {
       title: 'Тайский',
       topic: data.currentWeek?.thTopic ?? '5 тонов и вежливые частицы',
       sample: data.currentWeek?.thSample,
-      gradient: 'from-amber-500 to-orange-500',
       badgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
       borderCls: 'border-t-4 border-t-amber-500',
       desc: '5 тонов, долгие и краткие гласные, частицы ครับ / ค่ะ.',
@@ -252,12 +301,17 @@ export default function HomePage() {
       title: 'Китайский Путунхуа',
       topic: data.currentWeek?.zhTopic ?? 'Pinyin и первые 4 тона',
       sample: data.currentWeek?.zhSample,
-      gradient: 'from-rose-500 to-pink-600',
       badgeCls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
       borderCls: 'border-t-4 border-t-rose-500',
       desc: 'Pinyin с тонами, разговорные связки и постепенное узнавание иероглифов.',
     },
   ];
+
+  // Put mother, son, father in clean readable order
+  const orderedProfiles = [...data.profiles].sort((a, b) => {
+    const order: Record<string, number> = { mother: 0, son: 1, father: 2 };
+    return (order[a.id] ?? 9) - (order[b.id] ?? 9);
+  });
 
   return (
     <div className="space-y-6 animate-pop-in">
@@ -271,7 +325,7 @@ export default function HomePage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur text-xs font-bold tracking-wider uppercase">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span>THREE PEOPLE · THREE LANGUAGES · ONE FAMILY</span>
+                <span>THREE PEOPLE · PERSONAL & FAMILY TRACKS</span>
               </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-400/20 text-emerald-100 text-xs font-bold border border-emerald-300/30">
                 Неделя {data.currentWeek?.weekNumber ?? 1} / 104
@@ -282,10 +336,14 @@ export default function HomePage() {
               {data.currentWeek?.title ?? 'Семейная языковая академия'}
             </h1>
 
+            <p className="text-xs sm:text-sm text-blue-100 max-w-xl">
+              Выберите участника ниже для персонального урока 1-на-1 под его квалификацию и темп, либо соберитесь вместе на совместную сессию.
+            </p>
+
             <div className="flex flex-wrap items-center gap-2.5 text-xs text-blue-50 font-medium">
               <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1.5 rounded-xl">
                 <Calendar className="w-3.5 h-3.5" />
-                {scheduleLabels} в {data.settings?.scheduleTime ?? '19:00'} (3×{data.settings?.blockMinutes ?? 30} мин)
+                {scheduleLabels} в {data.settings?.scheduleTime ?? '19:00'}
               </span>
               <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1.5 rounded-xl">
                 <Users className="w-3.5 h-3.5" />
@@ -319,45 +377,194 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-4 shrink-0">
+          <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-3 shrink-0">
             <div className="flex items-center gap-3.5 bg-white/15 backdrop-blur-md px-4 py-3 rounded-2xl border border-white/20">
               <CircularProgressRing
                 value={data.completedInCurrentWeek}
                 max={3}
-                size={64}
+                size={60}
                 strokeWidth={7}
                 colorClass="text-emerald-300"
                 trackClass="text-white/20"
                 label={`${data.completedInCurrentWeek}/3`}
               />
               <div className="text-xs">
-                <div className="font-display font-extrabold text-sm">Ритм недели</div>
-                <div className="text-blue-100">уроков проведено</div>
+                <div className="font-display font-extrabold text-sm">Семейный ритм</div>
+                <div className="text-blue-100">общих уроков в нед.</div>
               </div>
             </div>
 
-            <div className="flex flex-col gap-2.5 w-full sm:w-auto">
-              {data.activeSession && (
+            <div className="flex flex-col gap-2 w-full sm:w-auto">
+              <Link href="/lesson" className="btn-3d bg-white hover:bg-amber-50 text-indigo-700 border-indigo-200 px-5 py-3 text-sm shadow-lg">
+                <UserCheck className="w-4 h-4" />
+                <span>Выбрать персональный урок</span>
+              </Link>
+              {data.activeSession ? (
                 <Link
                   href={`/lesson/${data.activeSession.id}`}
-                  className="btn-3d btn-3d-emerald px-6 py-3 text-sm"
+                  className="btn-3d btn-3d-emerald px-5 py-2.5 text-xs"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Продолжить урок (Нед. {data.activeSession.weekNumber})</span>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Продолжить общий урок (Нед. {data.activeSession.weekNumber})</span>
                 </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStartFamilyLesson}
+                  disabled={startingFamily}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{startingFamily ? 'Создаём...' : 'или провести совместный семейный (90 мин)'}</span>
+                </button>
               )}
-
-              <button
-                type="button"
-                onClick={handleStartLesson}
-                disabled={starting}
-                className="btn-3d bg-white hover:bg-amber-50 text-indigo-700 border-indigo-200 px-6 py-3.5 text-sm shadow-lg"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>{starting ? 'Создаём класс...' : 'Начать совместный урок (90 мин)'}</span>
-              </button>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Personal 1-on-1 Lesson Launchers by Qualification */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg sm:text-xl font-black flex items-center gap-2">
+              <UserCheck className="w-5 h-5 text-indigo-600" />
+              Персональные занятия 1-на-1 по уровню каждого
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              У каждого свой темп, своя неделя, личный словарь и AI-преподаватель строго под его квалификацию
+            </p>
+          </div>
+          <Link href="/lesson" className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1">
+            Все уроки и фильтры <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {orderedProfiles.map((p) => {
+            const pTheme = PROFILE_THEMES[p.id] ?? PROFILE_THEMES.father;
+            const chosenLang = selectedLangByProfile[p.id] ?? 'all';
+            const isLaunching = startingProfile === p.id;
+            return (
+              <div
+                key={p.id}
+                className={`studio-card overflow-hidden flex flex-col justify-between ${pTheme.ring}`}
+              >
+                <div className={`h-2 bg-gradient-to-r ${pTheme.bar}`} />
+                <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link href={`/profiles/${p.id}`} className="flex items-center gap-3 group">
+                        <span className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-3xl shadow-inner group-hover:scale-105 transition">
+                          {p.avatarEmoji}
+                        </span>
+                        <div>
+                          <div className="font-extrabold text-base group-hover:text-indigo-600 transition flex items-center gap-2">
+                            <span>{p.name}</span>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              Нед. {p.currentWeek ?? 1}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                            {pTheme.tagRu}
+                          </div>
+                        </div>
+                      </Link>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full border font-bold ${pTheme.badge}`}>
+                        ⭐ {p.points} XP
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">
+                        Уроков в нед.: {p.personalCompletedInWeek}/3
+                      </span>
+                      {p.streakCount > 0 && (
+                        <span className="inline-flex items-center gap-0.5 text-[11px] px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold">
+                          <Flame className="w-3 h-3" /> {p.streakCount}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <CefrPassportBar language="en" currentLevel={p.levelEn} targetLevel={p.targetEn} />
+                      <CefrPassportBar language="th" currentLevel={p.levelTh} targetLevel={p.targetTh} />
+                      <CefrPassportBar language="zh" currentLevel={p.levelZh} targetLevel={p.targetZh} />
+                    </div>
+
+                    {/* Personal Language Focus Switcher */}
+                    <div className="space-y-1.5 pt-2">
+                      <div className="text-[11px] font-bold text-slate-500">Язык персонального урока:</div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {(
+                          [
+                            ['all', 'Все 3'],
+                            ['en', '🇬🇧 EN'],
+                            ['th', '🇹🇭 TH'],
+                            ['zh', '🇨🇳 ZH'],
+                          ] as Array<[FocusLang, string]>
+                        ).map(([code, lbl]) => (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() =>
+                              setSelectedLangByProfile((prev) => ({ ...prev, [p.id]: code }))
+                            }
+                            className={`py-1.5 px-1 rounded-xl text-[11px] font-extrabold border transition ${
+                              chosenLang === code
+                                ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
+                                : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    {p.activePersonalSession && (
+                      <Link
+                        href={`/lesson/${p.activePersonalSession.id}`}
+                        className="btn-3d btn-3d-emerald w-full py-2.5 text-xs"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>
+                          Продолжить (Нед. {p.activePersonalSession.weekNumber} ·{' '}
+                          {p.activePersonalSession.currentLang.toUpperCase()})
+                        </span>
+                      </Link>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isLaunching}
+                      onClick={() => handleStartPersonalLesson(p)}
+                      className="btn-3d btn-3d-primary w-full py-3 text-xs sm:text-sm"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>
+                        {isLaunching
+                          ? 'Открываем урок...'
+                          : `Начать урок: ${p.name} (${chosenLang === 'all' ? 'все 3' : chosenLang.toUpperCase()})`}
+                      </span>
+                    </button>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                      <span>Слов: {p.vocabStats.learning + p.vocabStats.mastered}</span>
+                      <Link
+                        href={`/profiles/${p.id}`}
+                        className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline inline-flex items-center gap-0.5"
+                      >
+                        Паспорт <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -366,10 +573,10 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold">
-              Фразы этой недели — послушайте прямо сейчас
+              Фразы текущей недели — послушайте прямо сейчас
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Нажмите «Слушать» или «Медленно», чтобы настроиться на 3 языка совместного урока (30 + 30 + 30 мин)
+              Нажмите «Слушать» или «Медленно», чтобы настроиться на 3 языка обучения
             </p>
           </div>
           <Link
@@ -423,7 +630,7 @@ export default function HomePage() {
         {data.settings?.germanEnabled && (
           <div className="glass-card p-4 flex items-center justify-between text-xs border-dashed">
             <span>
-              🇩🇪 <strong>Немецкий язык (дополнительно для Мамы):</strong> включён в настройках как резервный модуль на будущее (не входит в обязательные 90 минут).
+              🇩🇪 <strong>Немецкий язык (дополнительно для Мамы):</strong> включён в настройках как резервный модуль на будущее.
             </span>
             <Link href="/admin" className="text-indigo-600 font-semibold hover:underline">
               Настройки →
@@ -449,10 +656,10 @@ export default function HomePage() {
         </div>
 
         <div className="studio-card p-4">
-          <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Проведено уроков</div>
+          <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Всего проведено уроков</div>
           <div className="text-2xl font-display font-black mt-1">{data.totalCompletedSessions}</div>
           <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-1.5">
-            Без перегрузки · 3 раза в неделю
+            Персональные и совместные
           </div>
         </div>
 
@@ -473,79 +680,6 @@ export default function HomePage() {
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
             Персональные подсказки AI
           </div>
-        </div>
-      </section>
-
-      {/* Busuu-Style Family Skill Passports */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg sm:text-xl font-extrabold">Языковые паспорта семьи</h2>
-          <span className="text-xs text-slate-500">
-            Уровни CEFR повышаются только по итогам устных испытаний
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {data.profiles.map((p) => {
-            const pTheme = PROFILE_THEMES[p.id] ?? PROFILE_THEMES.father;
-            return (
-              <Link
-                key={p.id}
-                href={`/profiles/${p.id}`}
-                className={`studio-card overflow-hidden ${pTheme.ring} group flex flex-col justify-between`}
-              >
-                <div className={`h-2 bg-gradient-to-r ${pTheme.bar}`} />
-                <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-3">
-                        <span className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-3xl shadow-inner">
-                          {p.avatarEmoji}
-                        </span>
-                        <div>
-                          <h3 className="font-extrabold text-base group-hover:text-indigo-600 transition">
-                            {p.name}
-                          </h3>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                            <span className={`text-[11px] px-2 py-0.5 rounded-full border font-bold ${pTheme.badge}`}>
-                              ⭐ {p.points} XP
-                            </span>
-                            {p.streakCount > 0 && (
-                              <span className="inline-flex items-center gap-0.5 text-[11px] px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold">
-                                <Flame className="w-3 h-3" /> {p.streakCount}
-                              </span>
-                            )}
-                            {p.unresolvedMistakes > 0 && (
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-bold">
-                                {p.unresolvedMistakes} ош.
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-3 line-clamp-2">
-                      {p.bio}
-                    </p>
-
-                    <div className="space-y-2.5 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-                      <CefrPassportBar language="en" currentLevel={p.levelEn} targetLevel={p.targetEn} />
-                      <CefrPassportBar language="th" currentLevel={p.levelTh} targetLevel={p.targetTh} />
-                      <CefrPassportBar language="zh" currentLevel={p.levelZh} targetLevel={p.targetZh} />
-                    </div>
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
-                    <span>Темп речи: {p.speechRate}× · Слов: {p.vocabStats.learning + p.vocabStats.mastered}</span>
-                    <span className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-bold">
-                      Паспорт <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
         </div>
       </section>
 
@@ -576,7 +710,7 @@ export default function HomePage() {
                   } ${isToday ? 'ring-2 ring-amber-400 ring-offset-1 dark:ring-offset-slate-900' : ''}`}
                 >
                   <div>{WEEKDAY_NAMES[day]}</div>
-                  <div className="text-[10px] mt-1">{isLessonDay ? '90м' : '—'}</div>
+                  <div className="text-[10px] mt-1">{isLessonDay ? 'урок' : '—'}</div>
                 </div>
               );
             })}
@@ -584,24 +718,17 @@ export default function HomePage() {
 
           <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs space-y-1">
             <div className="font-bold text-emerald-800 dark:text-emerald-300">
-              Без обязательной ежедневной нагрузки
+              Без перегрузки и гонки
             </div>
             <p className="text-emerald-700 dark:text-emerald-400">
-              Только 3 совместных занятия в неделю. По желанию — лёгкая 5-минутная разминка в словаре.
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-100/80 dark:bg-slate-800/60 text-xs space-y-1">
-            <div className="font-bold">Семейная цель недели {data.settings?.currentWeek ?? 1}</div>
-            <p className="text-slate-600 dark:text-slate-300">
-              Провести 3 урока и чтобы Мама, Сын и Отец ответили хотя бы по 3 раза голосом.
+              Каждый занимается в комфортном для своего уровня ритме — индивидуально или вместе.
             </p>
           </div>
         </div>
 
         <div className="studio-card p-5 space-y-3 lg:col-span-2">
           <div className="flex items-center justify-between">
-            <h3 className="font-extrabold">Динамика семьи (XP и активный словарь)</h3>
+            <h3 className="font-extrabold">Динамика каждого участника (XP и словарь)</h3>
             <Link href="/assessments" className="text-xs font-bold text-indigo-600 hover:underline">
               Контрольные испытания →
             </Link>
@@ -626,11 +753,11 @@ export default function HomePage() {
         <div className="studio-card p-5 space-y-3">
           <h3 className="font-extrabold flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-500" />
-            Слабые места семьи
+            Слабые места участников
           </h3>
           {data.weakSpots.length === 0 ? (
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 text-xs text-slate-500 space-y-2">
-              <p>Неотработанных ошибок пока нет — AI аккуратно запишет их здесь по ходу живых диалогов.</p>
+              <p>Неотработанных ошибок пока нет — AI аккуратно запишет их здесь по ходу живых уроков.</p>
             </div>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
@@ -659,14 +786,7 @@ export default function HomePage() {
           </h3>
           {data.recentSessions.length === 0 ? (
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 text-xs text-slate-500 space-y-3">
-              <p>Завершённых уроков пока нет. Начните первое 90-минутное занятие всей семьёй!</p>
-              <button
-                type="button"
-                onClick={handleStartLesson}
-                className="btn-3d btn-3d-primary px-4 py-2 text-xs"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" /> Запустить первый урок
-              </button>
+              <p>Завершённых уроков пока нет. Запустите персональный урок для любого участника выше!</p>
             </div>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
@@ -676,12 +796,15 @@ export default function HomePage() {
                   href={`/lesson/${s.id}`}
                   className="block p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-xs hover:border-indigo-400 transition"
                 >
-                  <div className="flex items-center justify-between font-bold">
-                    <span className="inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                      Неделя {s.weekNumber} (урок {s.sessionIndex}/3)
+                  <div className="flex items-center justify-between font-bold gap-2">
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      {s.mode === 'personal' && s.ownerProfile
+                        ? `${s.ownerProfile.avatarEmoji} ${s.ownerProfile.name}`
+                        : '👨‍👩‍👦 Семья'}{' '}
+                      · Нед. {s.weekNumber}
                     </span>
-                    <span className="text-indigo-600 dark:text-indigo-400">{s.familyScore}/100</span>
+                    <span className="text-indigo-600 dark:text-indigo-400 shrink-0">{s.familyScore}/100</span>
                   </div>
                   {s.summary && (
                     <p className="text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{s.summary}</p>
@@ -695,14 +818,14 @@ export default function HomePage() {
         <div className="studio-card p-5 space-y-3">
           <h3 className="font-extrabold flex items-center gap-2">
             <Award className="w-4 h-4 text-violet-500" />
-            Достижения семьи
+            Достижения
           </h3>
           {data.recentAchievements.length === 0 ? (
             <div className="p-4 rounded-2xl bg-violet-50/70 dark:bg-violet-950/20 border border-violet-200/60 dark:border-violet-900 text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
               <div className="font-bold text-violet-700 dark:text-violet-300">
-                🏆 Ближайшая награда: «Первый семейный урок» (+50 XP)
+                🏆 Ближайшая награда: «Уверенный старт» (+30 XP)
               </div>
-              <p>Откроется сразу после завершения первого совместного занятия.</p>
+              <p>Откроется сразу после первого завершённого занятия с ответами.</p>
             </div>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto pr-1">

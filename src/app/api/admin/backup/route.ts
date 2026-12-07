@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
           points: p.points ?? 0,
           streakCount: p.streakCount ?? 0,
           totalMinutes: p.totalMinutes ?? 0,
+          currentWeek: p.currentWeek ?? 1,
         },
       });
     }

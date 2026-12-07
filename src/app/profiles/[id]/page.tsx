@@ -2,7 +2,8 @@
 
 import React, { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, AlertCircle, Award, BookOpen } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, CheckCircle2, AlertCircle, Award, BookOpen, Play } from 'lucide-react';
 import { CefrPassportBar } from '@/components/EdTechUI';
 
 interface ProfileDetail {
@@ -21,6 +22,7 @@ interface ProfileDetail {
   points: number;
   streakCount: number;
   totalMinutes: number;
+  currentWeek: number;
   vocabBreakdown: {
     en: { total: number; mastered: number; learning: number };
     th: { total: number; mastered: number; learning: number };
@@ -54,9 +56,11 @@ interface ProfileDetail {
     id: string;
     turnsCount: number;
     pointsEarned: number;
-    session: { id: string; weekNumber: number; sessionIndex: number; status: string; familyScore: number };
+    session: { id: string; mode?: string; weekNumber: number; sessionIndex: number; status: string; familyScore: number };
   }>;
 }
+
+type FocusLang = 'all' | 'en' | 'th' | 'zh';
 
 export default function ProfileDetailPage({
   params,
@@ -64,7 +68,10 @@ export default function ProfileDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const router = useRouter();
   const [profile, setProfile] = useState<ProfileDetail | null>(null);
+  const [focusLang, setFocusLang] = useState<FocusLang>('all');
+  const [starting, setStarting] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/profiles/${id}`);
@@ -87,6 +94,29 @@ export default function ProfileDetailPage({
     load();
   }
 
+  async function startPersonalLesson() {
+    if (!profile) return;
+    setStarting(true);
+    try {
+      const res = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'personal',
+          ownerProfileId: profile.id,
+          focusLanguage: focusLang,
+          weekNumber: profile.currentWeek ?? 1,
+        }),
+      });
+      const json = await res.json();
+      if (json.session?.id) {
+        router.push(`/lesson/${json.session.id}`);
+      }
+    } finally {
+      setStarting(false);
+    }
+  }
+
   if (!profile) {
     return (
       <div className="studio-card p-8 text-center text-sm text-slate-500">
@@ -101,34 +131,82 @@ export default function ProfileDetailPage({
         <ArrowLeft className="w-3.5 h-3.5" /> На главную панель
       </Link>
 
-      {/* Header */}
-      <div className="studio-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 border-t-4 border-t-indigo-600">
-        <div className="flex items-start gap-4">
-          <span className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-4xl shadow-inner shrink-0">
-            {profile.avatarEmoji}
-          </span>
-          <div className="space-y-1.5">
-            <h1 className="text-2xl sm:text-3xl font-black">{profile.name}</h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300">{profile.bio}</p>
-            <p className="text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800 p-3 rounded-2xl mt-2">
-              <strong>Методика AI для участника:</strong> {profile.pedagogicalNotes}
-            </p>
+      {/* Header + Quick Personal Launch */}
+      <div className="studio-card p-6 space-y-5 border-t-4 border-t-indigo-600">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="flex items-start gap-4">
+            <span className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-4xl shadow-inner shrink-0">
+              {profile.avatarEmoji}
+            </span>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl sm:text-3xl font-black">{profile.name}</h1>
+                <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-extrabold">
+                  Личная неделя: {profile.currentWeek ?? 1} / 104
+                </span>
+              </div>
+              <p className="text-sm text-slate-600 dark:text-slate-300">{profile.bio}</p>
+              <p className="text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800 p-3 rounded-2xl mt-2">
+                <strong>Методика AI для участника:</strong> {profile.pedagogicalNotes}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-3 shrink-0 text-center">
+            <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800 min-w-[78px]">
+              <div className="text-[11px] font-bold text-slate-500">XP</div>
+              <div className="text-xl font-display font-black text-indigo-600 dark:text-indigo-400">{profile.points}</div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 min-w-[78px]">
+              <div className="text-[11px] font-bold text-slate-500">Темп</div>
+              <div className="text-xl font-display font-black">{profile.speechRate}×</div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 min-w-[78px]">
+              <div className="text-[11px] font-bold text-slate-500">Минут</div>
+              <div className="text-xl font-display font-black">{profile.totalMinutes}</div>
+            </div>
           </div>
         </div>
 
-        <div className="flex gap-3 shrink-0 text-center">
-          <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800 min-w-[78px]">
-            <div className="text-[11px] font-bold text-slate-500">XP</div>
-            <div className="text-xl font-display font-black text-indigo-600 dark:text-indigo-400">{profile.points}</div>
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-500 mr-1">Язык персонального урока:</span>
+            {(
+              [
+                ['all', '🌐 Все 3'],
+                ['en', '🇬🇧 EN'],
+                ['th', '🇹🇭 TH'],
+                ['zh', '🇨🇳 ZH'],
+              ] as Array<[FocusLang, string]>
+            ).map(([code, lbl]) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setFocusLang(code)}
+                className={`px-3 py-1.5 rounded-full text-xs font-extrabold transition ${
+                  focusLang === code
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
           </div>
-          <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 min-w-[78px]">
-            <div className="text-[11px] font-bold text-slate-500">Темп</div>
-            <div className="text-xl font-display font-black">{profile.speechRate}×</div>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 min-w-[78px]">
-            <div className="text-[11px] font-bold text-slate-500">Минут</div>
-            <div className="text-xl font-display font-black">{profile.totalMinutes}</div>
-          </div>
+
+          <button
+            type="button"
+            disabled={starting}
+            onClick={startPersonalLesson}
+            className="btn-3d btn-3d-primary px-5 py-2.5 text-xs sm:text-sm"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>
+              {starting
+                ? 'Запускаем урок...'
+                : `Начать персональный урок (Нед. ${profile.currentWeek ?? 1})`}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -242,7 +320,8 @@ export default function ProfileDetailPage({
               >
                 <div className="font-extrabold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                  Неделя {st.session.weekNumber} · Урок {st.session.sessionIndex}/3
+                  {st.session.mode === 'personal' ? 'Персональный · ' : 'Семейный · '}
+                  Неделя {st.session.weekNumber} ({st.session.sessionIndex}/3)
                 </div>
                 <div>Реплик: {st.turnsCount} · Баллов: +{st.pointsEarned} XP</div>
               </Link>

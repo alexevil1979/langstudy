@@ -15,12 +15,20 @@ const patchSessionSchema = z.object({
   scenarioTwist: z.string().max(400).optional(),
 });
 
+const LANG_NAMES_RU: Record<string, string> = {
+  all: 'все 3 языка',
+  en: 'Английский',
+  th: 'Тайский',
+  zh: 'Китайский',
+};
+
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const session = await prisma.lessonSession.findUnique({
       where: { id },
       include: {
+        ownerProfile: true,
         turns: { orderBy: { createdAt: 'asc' }, include: { profile: true } },
         participantStats: { include: { profile: true } },
       },
@@ -79,13 +87,18 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 
     const existing = await prisma.lessonSession.findUnique({
       where: { id },
-      include: { participantStats: true, turns: true },
+      include: {
+        ownerProfile: true,
+        participantStats: true,
+        turns: true,
+      },
     });
     if (!existing) {
       return NextResponse.json({ error: 'Сессия не найдена' }, { status: 404 });
     }
 
     const isCompleting = parsed.data.status === 'completed' && existing.status !== 'completed';
+    const isPersonal = existing.mode === 'personal' && Boolean(existing.ownerProfileId);
 
     const elapsedEn = parsed.data.elapsedEnSec ?? existing.elapsedEnSec;
     const elapsedTh = parsed.data.elapsedThSec ?? existing.elapsedThSec;
@@ -99,24 +112,39 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       const stats = existing.participantStats;
       const avgTurnScores = stats.map((s) => {
         const vals = [s.scoreEn, s.scoreTh, s.scoreZh].filter((v) => v > 0);
-        return vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 80;
+        return vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 82;
       });
       familyScore =
         avgTurnScores.length > 0
           ? Math.round(avgTurnScores.reduce((a, b) => a + b, 0) / avgTurnScores.length)
           : 82;
 
-      const totalMinutes = Math.max(10, Math.round((elapsedEn + elapsedTh + elapsedZh) / 60) || 90);
-      summary = `Неделя ${existing.weekNumber}, занятие ${existing.sessionIndex}/3. Семейный результат: ${familyScore}/100. Продолжительность: ${totalMinutes} мин.`;
+      const elapsedSum = elapsedEn + elapsedTh + elapsedZh;
+      const fallbackMin = isPersonal && existing.focusLanguage !== 'all' ? 30 : 90;
+      const totalMinutes = elapsedSum > 0 ? Math.max(5, Math.round(elapsedSum / 60)) : fallbackMin;
 
-      // Award attendance & update profile totals + add week expressions to personal dictionaries
-      for (const s of stats) {
+      if (isPersonal && existing.ownerProfileId) {
+        const ownerName = existing.ownerProfile?.name ?? 'Ученик';
+        const langDesc = LANG_NAMES_RU[existing.focusLanguage] ?? 'все 3 языка';
+        summary = `Персональный урок (${ownerName} · ${langDesc}), неделя ${existing.weekNumber}, занятие ${existing.sessionIndex}/3. Результат: ${familyScore}/100. Время: ${totalMinutes} мин.`;
+      } else {
+        summary = `Неделя ${existing.weekNumber}, занятие ${existing.sessionIndex}/3. Семейный результат: ${familyScore}/100. Продолжительность: ${totalMinutes} мин.`;
+      }
+
+      // Award attendance & update ONLY the relevant participant(s)
+      const targetStats = isPersonal
+        ? stats.filter((s) => s.profileId === existing.ownerProfileId)
+        : stats;
+
+      for (const s of targetStats) {
         const attendancePoints = 30;
         await prisma.sessionParticipantStat.update({
           where: { id: s.id },
           data: {
             pointsEarned: { increment: attendancePoints },
-            feedbackRu: `Участник активно работал в совместном уроке недели ${existing.weekNumber} (${s.turnsCount} реплик).`,
+            feedbackRu: isPersonal
+              ? `Персональный урок недели ${existing.weekNumber} выполнен с учётом уровня (${s.turnsCount} реплик).`
+              : `Участник активно работал в совместном уроке недели ${existing.weekNumber} (${s.turnsCount} реплик).`,
           },
         });
 
@@ -130,7 +158,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
         });
       }
 
-      // Add week's expressions to each profile's UserVocab if not present yet (or ensure Week words exist)
+      // Add week's expressions to participant UserVocab (filtered by focusLanguage in single-lang personal mode)
       const weekRow = await prisma.curriculumWeek.findUnique({ where: { weekNumber: existing.weekNumber } });
       if (weekRow) {
         let weekWords = await prisma.vocabWord.findMany({ where: { weekNumber: existing.weekNumber } });
@@ -162,14 +190,23 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
           weekWords = await prisma.vocabWord.findMany({ where: { weekNumber: existing.weekNumber } });
         }
 
-        const profiles = await prisma.profile.findMany({ select: { id: true } });
-        for (const p of profiles) {
-          for (const w of weekWords) {
+        const relevantWords =
+          isPersonal && existing.focusLanguage !== 'all'
+            ? weekWords.filter((w) => w.language === existing.focusLanguage)
+            : weekWords;
+
+        const targetProfileIds =
+          isPersonal && existing.ownerProfileId
+            ? [existing.ownerProfileId]
+            : (await prisma.profile.findMany({ select: { id: true } })).map((p) => p.id);
+
+        for (const pid of targetProfileIds) {
+          for (const w of relevantWords) {
             await prisma.userVocab.upsert({
-              where: { profileId_wordId: { profileId: p.id, wordId: w.id } },
+              where: { profileId_wordId: { profileId: pid, wordId: w.id } },
               update: {},
               create: {
-                profileId: p.id,
+                profileId: pid,
                 wordId: w.id,
                 status: 'learning',
                 easeFactor: 2.5,
@@ -182,36 +219,68 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
         }
       }
 
-      // Unlock achievements
-      const firstAch = await unlockAchievementForFamily('first_joint_lesson');
-      if (firstAch.length > 0) unlockedAchievements.push(firstAch[0].titleRu);
-
+      // Unlock achievements & advance week
       const usedLangs = new Set(existing.turns.map((t) => t.language));
-      if (usedLangs.has('en') && usedLangs.has('th') && usedLangs.has('zh')) {
-        const marathon = await unlockAchievementForFamily('three_languages_one_day');
-        if (marathon.length > 0) unlockedAchievements.push(marathon[0].titleRu);
-      }
 
-      const completedThisWeek = await prisma.lessonSession.count({
-        where: { weekNumber: existing.weekNumber, status: 'completed' },
-      });
-      if (completedThisWeek + 1 >= 3) {
-        const trio = await unlockAchievementForFamily('weekly_trio');
-        if (trio.length > 0) unlockedAchievements.push(trio[0].titleRu);
-        // Advance currentWeek if we finished 3 sessions on currentWeek
-        const settings = await prisma.familySettings.findUnique({ where: { id: 'default' } });
-        if (settings && settings.currentWeek === existing.weekNumber && settings.currentWeek < 104) {
-          await prisma.familySettings.update({
-            where: { id: 'default' },
-            data: { currentWeek: existing.weekNumber + 1 },
-          });
+      if (isPersonal && existing.ownerProfileId) {
+        const ownerId = existing.ownerProfileId;
+        if (usedLangs.has('en') && usedLangs.has('th') && usedLangs.has('zh')) {
+          const marathon = await unlockAchievementForProfile(ownerId, 'three_languages_one_day');
+          if (marathon) unlockedAchievements.push(marathon.titleRu);
         }
-      }
 
-      for (const s of stats) {
-        if (s.turnsCount >= 1) {
-          const conf = await unlockAchievementForProfile(s.profileId, 'gentle_confidence');
+        const ownerStat = targetStats[0];
+        if (ownerStat && ownerStat.turnsCount >= 1) {
+          const conf = await unlockAchievementForProfile(ownerId, 'gentle_confidence');
           if (conf) unlockedAchievements.push(conf.titleRu);
+        }
+
+        const completedThisWeekPersonal = await prisma.lessonSession.count({
+          where: {
+            mode: 'personal',
+            ownerProfileId: ownerId,
+            weekNumber: existing.weekNumber,
+            status: 'completed',
+          },
+        });
+        if (completedThisWeekPersonal + 1 >= 3) {
+          const ownerProfile = await prisma.profile.findUnique({ where: { id: ownerId } });
+          if (ownerProfile && ownerProfile.currentWeek === existing.weekNumber && ownerProfile.currentWeek < 104) {
+            await prisma.profile.update({
+              where: { id: ownerId },
+              data: { currentWeek: existing.weekNumber + 1 },
+            });
+          }
+        }
+      } else {
+        const firstAch = await unlockAchievementForFamily('first_joint_lesson');
+        if (firstAch.length > 0) unlockedAchievements.push(firstAch[0].titleRu);
+
+        if (usedLangs.has('en') && usedLangs.has('th') && usedLangs.has('zh')) {
+          const marathon = await unlockAchievementForFamily('three_languages_one_day');
+          if (marathon.length > 0) unlockedAchievements.push(marathon[0].titleRu);
+        }
+
+        const completedThisWeek = await prisma.lessonSession.count({
+          where: { weekNumber: existing.weekNumber, status: 'completed', mode: 'family' },
+        });
+        if (completedThisWeek + 1 >= 3) {
+          const trio = await unlockAchievementForFamily('weekly_trio');
+          if (trio.length > 0) unlockedAchievements.push(trio[0].titleRu);
+          const settings = await prisma.familySettings.findUnique({ where: { id: 'default' } });
+          if (settings && settings.currentWeek === existing.weekNumber && settings.currentWeek < 104) {
+            await prisma.familySettings.update({
+              where: { id: 'default' },
+              data: { currentWeek: existing.weekNumber + 1 },
+            });
+          }
+        }
+
+        for (const s of stats) {
+          if (s.turnsCount >= 1) {
+            const conf = await unlockAchievementForProfile(s.profileId, 'gentle_confidence');
+            if (conf) unlockedAchievements.push(conf.titleRu);
+          }
         }
       }
     }
@@ -220,11 +289,15 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       where: { id },
       data: {
         ...parsed.data,
+        ...(isPersonal && existing.ownerProfileId
+          ? { activeSpeakerRole: existing.ownerProfileId }
+          : {}),
         familyScore,
         summary,
         ...(isCompleting ? { completedAt: new Date() } : {}),
       },
       include: {
+        ownerProfile: true,
         participantStats: { include: { profile: true } },
       },
     });

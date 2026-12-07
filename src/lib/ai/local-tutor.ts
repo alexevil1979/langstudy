@@ -16,6 +16,20 @@ export interface TutorTurnOutput {
   source: 'gemini' | 'local';
 }
 
+export interface ParticipantProfileContext {
+  id: ProfileRole;
+  name: string;
+  bio: string;
+  pedagogicalNotes: string;
+  speechRate: number;
+  levelEn: string;
+  targetEn: string;
+  levelTh: string;
+  targetTh: string;
+  levelZh: string;
+  targetZh: string;
+}
+
 export interface LocalTutorContext {
   action: 'greet' | 'respond' | 'hint' | 'swap_roles' | 'twist' | 'quiz' | 'next_speaker';
   language: LanguageCode;
@@ -28,6 +42,8 @@ export interface LocalTutorContext {
   jointScenario: JointScenarioData;
   turnCount: number;
   mistakeCount?: number;
+  lessonMode?: 'personal' | 'family';
+  participantProfile?: ParticipantProfileContext;
 }
 
 const SPEAKER_ORDER: ProfileRole[] = ['mother', 'son', 'father'];
@@ -77,10 +93,86 @@ function computeSimilarity(input: string, targets: string[]): number {
 
 export function runLocalTutor(ctx: LocalTutorContext): TutorTurnOutput {
   const { action, language, speakerRole, langData, jointScenario, turnCount, userInput } = ctx;
+  const isPersonal = ctx.lessonMode === 'personal';
   const exprs = langData.expressions;
   const primaryExpr = exprs[turnCount % exprs.length] ?? exprs[0];
   const secondaryExpr = exprs[(turnCount + 1) % exprs.length] ?? exprs[0];
-  const nextSpeaker = getNextSpeaker(speakerRole);
+  const nextSpeaker = isPersonal ? speakerRole : getNextSpeaker(speakerRole);
+  const studentName = ctx.participantProfile?.name ?? SPEAKER_NAMES[speakerRole];
+  const personalLevel =
+    language === 'en'
+      ? ctx.participantProfile?.levelEn ?? (speakerRole === 'father' ? 'A2+' : speakerRole === 'son' ? 'A2' : 'A0')
+      : language === 'th'
+        ? ctx.participantProfile?.levelTh ?? 'A0'
+        : ctx.participantProfile?.levelZh ?? 'A0';
+
+  if (isPersonal && action === 'greet') {
+    const qualificationOpeners: Record<ProfileRole, Record<LanguageCode, { target: string; trans: string; ru: string }>> = {
+      father: {
+        en: {
+          target: `Hi! Since you already handle technical English (${personalLevel}), let's skip textbook basics and dive into natural Week ${ctx.weekNumber} speech: "${langData.topic}". How would you naturally say "${primaryExpr.translationRu}" or rephrase it in real conversation?`,
+          trans: `Natural pace · Target flow (${personalLevel})`,
+          ru: `Персональный урок для ${studentName} (${personalLevel}): пропускаем базовую зубрёжку и сразу тренируем живую разговорную речь, естественные идиомы и свободный диалог по теме «${langData.topic}». Попробуйте выразить мысль «${primaryExpr.translationRu}» естественными разговорными словами.`,
+        },
+        th: {
+          target: `สวัสดีครับ! วันนี้เรียนส่วนตัวเรื่อง "${langData.topic}" ครับ ลองพูดทีละโครงสร้างนะครับ: "${primaryExpr.original}"`,
+          trans: `sà-wàt-dii khráp! ${primaryExpr.transcription}`,
+          ru: `Персональный урок тайского для ${studentName} (уровень ${personalLevel}): идём системно — фокус на контуре тонов, логике фразы и реальной практике. Попробуйте произнести «${primaryExpr.translationRu}».`,
+        },
+        zh: {
+          target: `你好！今天我们一对一练习“${langData.topic}”。先从核心句型开始：${primaryExpr.original}`,
+          trans: `Nǐ hǎo! ${primaryExpr.transcription}`,
+          ru: `Персональный урок китайского (Путунхуа) для ${studentName} (уровень ${personalLevel}): системно отрабатываем тоны и структуру предложения. Ваше первое задание: «${primaryExpr.translationRu}».`,
+        },
+      },
+      son: {
+        en: {
+          target: `Hey! Level ${personalLevel} challenge unlocked — Week ${ctx.weekNumber}: "${langData.topic}". Quick game: imagine we're live on location (${jointScenario.title}). React naturally without overthinking grammar: "${primaryExpr.original}" — or say it your own way!`,
+          trans: `${primaryExpr.transcription}`,
+          ru: `Персональный игровой урок для ${studentName} (${personalLevel}): минимум скучной теории, максимум живой реакции! Сразу ныряем в ситуацию «${jointScenario.title}» (${langData.tasks.son}). Попробуй сказать по-английски своими словами: «${primaryExpr.translationRu}».`,
+        },
+        th: {
+          target: `เฮ้! พร้อมเล่นเกมภาษาไทยไหมครับ? วันนี้หัวข้อ "${langData.topic}" ลองพูดคำนี้เร็วๆ เลย: "${primaryExpr.original}"`,
+          trans: `${primaryExpr.transcription}`,
+          ru: `Игровой персональный урок тайского для ${studentName} (${personalLevel}): короткие раунды без зубрёжки! Попробуй произнести первую фразу-ключ: «${primaryExpr.translationRu}».`,
+        },
+        zh: {
+          target: `嗨！准备好挑战“${langData.topic}”了吗？第一关开始：${primaryExpr.original}`,
+          trans: `${primaryExpr.transcription}`,
+          ru: `Динамичный персональный урок китайского для ${studentName} (${personalLevel}): проходим мини-челлендж по тонам и фразам! Первый раунд — скажи вслух: «${primaryExpr.translationRu}».`,
+        },
+      },
+      mother: {
+        en: {
+          target: `Hello! We are going very gently and slowly today. Topic: "${langData.topic}". Repeat just one easy phrase with me: "${primaryExpr.original}"`,
+          trans: `${primaryExpr.transcription}`,
+          ru: `Персональный бережный урок для ${studentName} (${personalLevel}, темп ${ctx.participantProfile?.speechRate ?? 0.75}×): мы никуда не спешим, идём с нуля и с удовольствием. Вначале послушайте (нажмите «Медленно») и спокойно повторите одну короткую фразу: «${primaryExpr.translationRu}».`,
+        },
+        th: {
+          target: `สวัสดีค่ะ! วันนี้เรียนสบายๆ ช้าๆ นะคะ ลองพูดสั้นๆ คำเดียวก่อนค่ะ: "${primaryExpr.original}"`,
+          trans: `${primaryExpr.transcription}`,
+          ru: `Персональный мягкий урок тайского для ${studentName} (${personalLevel}, темп ${ctx.participantProfile?.speechRate ?? 0.75}×): никакого стресса. Послушайте медленную озвучку и аккуратно повторите простую фразу: «${primaryExpr.translationRu}».`,
+        },
+        zh: {
+          target: `你好！今天我们慢慢来，不用着急。先跟我说这一句简单的：${primaryExpr.original}`,
+          trans: `${primaryExpr.transcription}`,
+          ru: `Персональный бережный урок китайского для ${studentName} (${personalLevel}, темп ${ctx.participantProfile?.speechRate ?? 0.75}×): делаем один маленький и понятный шаг. Послушайте медленно и повторите: «${primaryExpr.translationRu}».`,
+        },
+      },
+    };
+
+    const g = qualificationOpeners[speakerRole][language];
+    return {
+      targetText: g.target,
+      transcription: g.trans,
+      russianText: g.ru,
+      isError: false,
+      correctionData: null,
+      score: 100,
+      nextSpeakerRole: speakerRole,
+      source: 'local',
+    };
+  }
 
   if (action === 'greet') {
     const greetings: Record<LanguageCode, { target: string; trans: string; ru: string }> = {
@@ -191,15 +283,23 @@ export function runLocalTutor(ctx: LocalTutorContext): TutorTurnOutput {
 
   if (action === 'next_speaker') {
     const roleHint = langData.tasks[nextSpeaker];
-    const callouts: Record<LanguageCode, string> = {
-      en: `Now it’s ${SPEAKER_NAMES[nextSpeaker]}’s turn! Try: "${secondaryExpr.original}"`,
-      th: `ตาของ ${SPEAKER_NAMES[nextSpeaker]} แล้วครับ! ลองพูด: "${secondaryExpr.original}"`,
-      zh: `现在轮到 ${SPEAKER_NAMES[nextSpeaker]} 了！试试说：${secondaryExpr.original}`,
-    };
+    const callouts: Record<LanguageCode, string> = isPersonal
+      ? {
+          en: `Great! Let's step up to the next challenge, ${studentName}: "${secondaryExpr.original}"`,
+          th: `เยี่ยมเลยครับ ${studentName}! ลองประโยคถัดไปนะครับ: "${secondaryExpr.original}"`,
+          zh: `很好，${studentName}！我们继续下一句：${secondaryExpr.original}`,
+        }
+      : {
+          en: `Now it’s ${SPEAKER_NAMES[nextSpeaker]}’s turn! Try: "${secondaryExpr.original}"`,
+          th: `ตาของ ${SPEAKER_NAMES[nextSpeaker]} แล้วครับ! ลองพูด: "${secondaryExpr.original}"`,
+          zh: `现在轮到 ${SPEAKER_NAMES[nextSpeaker]} 了！试试说：${secondaryExpr.original}`,
+        };
     return {
       targetText: callouts[language],
       transcription: secondaryExpr.transcription,
-      russianText: `Передаём слово: ${SPEAKER_NAMES[nextSpeaker]}. Ваше задание с учётом вашего уровня: ${roleHint}`,
+      russianText: isPersonal
+        ? `Следующий шаг для «${studentName}» (${personalLevel}): ${roleHint}`
+        : `Передаём слово: ${SPEAKER_NAMES[nextSpeaker]}. Ваше задание с учётом вашего уровня: ${roleHint}`,
       isError: false,
       correctionData: null,
       score: 85,
@@ -249,13 +349,24 @@ export function runLocalTutor(ctx: LocalTutorContext): TutorTurnOutput {
     };
   }
 
-  // Good response! Give specific praise + follow-up to next family member
+  // Good response! Give specific praise + follow-up
   const score = Math.min(98, Math.max(76, Math.round(74 + sim * 24)));
-  const praises: Record<LanguageCode, string> = {
-    en: `Well done, ${SPEAKER_NAMES[speakerRole]}! "${raw}" sounds clear and natural. Now ${SPEAKER_NAMES[nextSpeaker]}, it’s your turn: how would you answer or ask a follow-up using "${secondaryExpr.original}"?`,
-    th: `เก่งมากครับ ${SPEAKER_NAMES[speakerRole]}! พูดได้ชัดมากครับ ต่อไปตาของ ${SPEAKER_NAMES[nextSpeaker]} ลองตอบต่อด้วยประโยคนี้ดูนะครับ: "${secondaryExpr.original}"`,
-    zh: `说得很好，${SPEAKER_NAMES[speakerRole]}！接下来请 ${SPEAKER_NAMES[nextSpeaker]} 接话试试看：${secondaryExpr.original}`,
-  };
+  const praises: Record<LanguageCode, string> = isPersonal
+    ? {
+        en:
+          speakerRole === 'father'
+            ? `Solid phrasing! Let's keep the conversation flowing — how would you clarify or ask a follow-up using "${secondaryExpr.original}"?`
+            : speakerRole === 'son'
+              ? `Nice one! Ready for round ${turnCount + 2}? Fire back with "${secondaryExpr.original}"!`
+              : `Wonderful, you did it! Take your time and try this next easy phrase: "${secondaryExpr.original}"`,
+        th: `เก่งมากครับ! ต่อไปลองประโยคนี้ดูนะครับ: "${secondaryExpr.original}"`,
+        zh: `说得很好！我们继续练习下一句：${secondaryExpr.original}`,
+      }
+    : {
+        en: `Well done, ${SPEAKER_NAMES[speakerRole]}! "${raw}" sounds clear and natural. Now ${SPEAKER_NAMES[nextSpeaker]}, it’s your turn: how would you answer or ask a follow-up using "${secondaryExpr.original}"?`,
+        th: `เก่งมากครับ ${SPEAKER_NAMES[speakerRole]}! พูดได้ชัดมากครับ ต่อไปตาของ ${SPEAKER_NAMES[nextSpeaker]} ลองตอบต่อด้วยประโยคนี้ดูนะครับ: "${secondaryExpr.original}"`,
+        zh: `说得很好，${SPEAKER_NAMES[speakerRole]}！接下来请 ${SPEAKER_NAMES[nextSpeaker]} 接话试试看：${secondaryExpr.original}`,
+      };
 
   const paceNote =
     speakerRole === 'mother'
@@ -267,7 +378,9 @@ export function runLocalTutor(ctx: LocalTutorContext): TutorTurnOutput {
   return {
     targetText: praises[language],
     transcription: secondaryExpr.transcription,
-    russianText: `${paceNote} (Оценка реплики: ${score}/100). Теперь AI-преподаватель обращается к участнику «${SPEAKER_NAMES[nextSpeaker]}» — ваша очередь продолжить диалог (${langData.tasks[nextSpeaker]}).`,
+    russianText: isPersonal
+      ? `${paceNote} (Оценка: ${score}/100). Продолжаем ваш персональный диалог (${langData.tasks[speakerRole]}).`
+      : `${paceNote} (Оценка реплики: ${score}/100). Теперь AI-преподаватель обращается к участнику «${SPEAKER_NAMES[nextSpeaker]}» — ваша очередь продолжить диалог (${langData.tasks[nextSpeaker]}).`,
     isError: false,
     correctionData: null,
     score,

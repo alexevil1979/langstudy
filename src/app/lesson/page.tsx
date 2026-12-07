@@ -3,10 +3,40 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Play, RotateCcw, Clock, CheckCircle2, Trash2, Sparkles } from 'lucide-react';
+import {
+  Play,
+  RotateCcw,
+  Clock,
+  CheckCircle2,
+  Trash2,
+  Sparkles,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { ProfileRole } from '@/data/types';
+
+interface ProfileSummary {
+  id: ProfileRole;
+  name: string;
+  avatarEmoji: string;
+  bio: string;
+  pedagogicalNotes: string;
+  speechRate: number;
+  levelEn: string;
+  targetEn: string;
+  levelTh: string;
+  targetTh: string;
+  levelZh: string;
+  targetZh: string;
+  currentWeek: number;
+}
 
 interface SessionRow {
   id: string;
+  mode: string;
+  ownerProfileId: string | null;
+  ownerProfile?: { id: string; name: string; avatarEmoji: string } | null;
+  focusLanguage: string;
   weekNumber: number;
   sessionIndex: number;
   status: string;
@@ -20,10 +50,19 @@ interface SessionRow {
   _count: { turns: number };
 }
 
+type FocusLang = 'all' | 'en' | 'th' | 'zh';
+type FilterOwner = 'all' | 'mother' | 'son' | 'father' | 'family';
+
 export default function LessonLauncherPage() {
   const router = useRouter();
   const [sessions, setSessions] = useState<SessionRow[]>([]);
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const [mode, setMode] = useState<'personal' | 'family'>('personal');
+  const [ownerId, setOwnerId] = useState<ProfileRole>('mother');
+  const [focusLang, setFocusLang] = useState<FocusLang>('all');
   const [selectedWeek, setSelectedWeek] = useState(1);
+  const [familyDefaultWeek, setFamilyDefaultWeek] = useState(1);
+  const [historyFilter, setHistoryFilter] = useState<FilterOwner>('all');
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
 
@@ -34,7 +73,17 @@ export default function LessonLauncherPage() {
       const sJson = await sRes.json();
       const dJson = await dRes.json();
       setSessions(sJson.sessions ?? []);
-      if (dJson.settings?.currentWeek) setSelectedWeek(dJson.settings.currentWeek);
+      const profList: ProfileSummary[] = dJson.profiles ?? [];
+      setProfiles(profList);
+      const famWk = dJson.settings?.currentWeek ?? 1;
+      setFamilyDefaultWeek(famWk);
+
+      const initialOwner = profList.find((p) => p.id === ownerId);
+      if (initialOwner?.currentWeek) {
+        setSelectedWeek(initialOwner.currentWeek);
+      } else {
+        setSelectedWeek(famWk);
+      }
     } finally {
       setLoading(false);
     }
@@ -42,7 +91,24 @@ export default function LessonLauncherPage() {
 
   useEffect(() => {
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function selectOwner(id: ProfileRole) {
+    setOwnerId(id);
+    const p = profiles.find((pr) => pr.id === id);
+    if (p?.currentWeek) setSelectedWeek(p.currentWeek);
+  }
+
+  function switchMode(nextMode: 'personal' | 'family') {
+    setMode(nextMode);
+    if (nextMode === 'family') {
+      setSelectedWeek(familyDefaultWeek);
+    } else {
+      const p = profiles.find((pr) => pr.id === ownerId);
+      setSelectedWeek(p?.currentWeek ?? familyDefaultWeek);
+    }
+  }
 
   async function startNewSession() {
     setCreating(true);
@@ -50,7 +116,19 @@ export default function LessonLauncherPage() {
       const res = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ weekNumber: selectedWeek }),
+        body: JSON.stringify(
+          mode === 'personal'
+            ? {
+                mode: 'personal',
+                ownerProfileId: ownerId,
+                focusLanguage: focusLang,
+                weekNumber: selectedWeek,
+              }
+            : {
+                mode: 'family',
+                weekNumber: selectedWeek,
+              }
+        ),
       });
       const data = await res.json();
       if (data.session?.id) {
@@ -66,55 +144,183 @@ export default function LessonLauncherPage() {
     load();
   }
 
-  const unfinished = sessions.filter((s) => s.status !== 'completed');
-  const completed = sessions.filter((s) => s.status === 'completed');
+  const orderedProfiles = [...profiles].sort((a, b) => {
+    const order: Record<string, number> = { mother: 0, son: 1, father: 2 };
+    return (order[a.id] ?? 9) - (order[b.id] ?? 9);
+  });
+
+  const filteredSessions = sessions.filter((s) => {
+    if (historyFilter === 'all') return true;
+    if (historyFilter === 'family') return s.mode !== 'personal';
+    return s.mode === 'personal' && s.ownerProfileId === historyFilter;
+  });
+
+  const unfinished = filteredSessions.filter((s) => s.status !== 'completed');
+  const completed = filteredSessions.filter((s) => s.status === 'completed');
+
+  const sessionOwnerLabel = (s: SessionRow) => {
+    if (s.mode === 'personal' && s.ownerProfile) {
+      return `${s.ownerProfile.avatarEmoji} ${s.ownerProfile.name} · Персональный`;
+    }
+    return '👨‍👩‍👦 Семейный';
+  };
 
   return (
     <div className="space-y-6 animate-pop-in">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black">Совместный семейный урок (90 минут)</h1>
+          <h1 className="text-2xl sm:text-3xl font-black">Учебные занятия (персонально и вместе)</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Один общий класс для 🌸 Мамы, 🧑‍🚀 Сына и 👨‍💻 Отца с адаптацией AI под каждого
+            Проходите индивидуальные уроки с учётом вашей квалификации или объединяйтесь в общий семейный диалог
           </p>
         </div>
+
+        {/* Mode Switcher */}
+        <div className="inline-flex rounded-2xl bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 text-xs font-extrabold shrink-0">
+          <button
+            type="button"
+            onClick={() => switchMode('personal')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl transition ${
+              mode === 'personal'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <UserCheck className="w-4 h-4" />
+            <span>Персональный (1-на-1)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode('family')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl transition ${
+              mode === 'family'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Совместный семейный</span>
+          </button>
+        </div>
       </div>
 
-      {/* 3-Language Structure Timeline */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="studio-card p-4 border-l-4 border-l-sky-500 flex items-center gap-3">
-          <span className="text-2xl">🇬🇧</span>
-          <div>
-            <div className="font-extrabold text-sm">Блок 1 · Английский (30 мин)</div>
-            <div className="text-xs text-slate-500">Разговорная речь и аудирование</div>
-          </div>
-        </div>
-        <div className="studio-card p-4 border-l-4 border-l-amber-500 flex items-center gap-3">
-          <span className="text-2xl">🇹🇭</span>
-          <div>
-            <div className="font-extrabold text-sm">Блок 2 · Тайский (30 мин)</div>
-            <div className="text-xs text-slate-500">5 тонов, вежливость и письмо</div>
-          </div>
-        </div>
-        <div className="studio-card p-4 border-l-4 border-l-rose-500 flex items-center gap-3">
-          <span className="text-2xl">🇨🇳</span>
-          <div>
-            <div className="font-extrabold text-sm">Блок 3 · Китайский (30 мин)</div>
-            <div className="text-xs text-slate-500">Pinyin, 4 тона и иероглифы</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Start New Lesson Card */}
-      <div className="studio-card p-6 space-y-4 border-t-4 border-t-indigo-600">
+      {/* Launcher Card */}
+      <div className="studio-card p-6 space-y-5 border-t-4 border-t-indigo-600">
         <div className="flex items-center gap-2">
           <Sparkles className="w-5 h-5 text-indigo-600" />
-          <h2 className="font-black text-lg">Запустить новое совместное занятие</h2>
+          <h2 className="font-black text-lg">
+            {mode === 'personal'
+              ? 'Запустить персональный урок 1-на-1 с AI-преподавателем'
+              : 'Запустить совместный семейный урок (3 человека)'}
+          </h2>
         </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-4">
+
+        {mode === 'personal' ? (
+          <div className="space-y-5">
+            {/* Persona Qualification Selector */}
+            <div className="space-y-2">
+              <div className="text-xs font-extrabold text-slate-500">
+                1. Кто сейчас занимается? (AI подстроит программу, темп и сложность):
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {orderedProfiles.map((p) => {
+                  const selected = ownerId === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => selectOwner(p.id)}
+                      className={`p-4 rounded-2xl border text-left transition-all space-y-2 ${
+                        selected
+                          ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white border-indigo-700 shadow-lg ring-2 ring-indigo-300 dark:ring-indigo-800'
+                          : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-base">
+                          {p.avatarEmoji} {p.name}
+                        </span>
+                        <span
+                          className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
+                            selected ? 'bg-white/20 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          Нед. {p.currentWeek}
+                        </span>
+                      </div>
+                      <div className={`text-[11px] font-bold ${selected ? 'text-indigo-100' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                        🇬🇧 {p.levelEn} · 🇹🇭 {p.levelTh} · 🇨🇳 {p.levelZh} · темп {p.speechRate}×
+                      </div>
+                      <p className={`text-xs line-clamp-2 ${selected ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'}`}>
+                        {p.pedagogicalNotes}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Focus Language Selector */}
+            <div className="space-y-2">
+              <div className="text-xs font-extrabold text-slate-500">
+                2. Выберите язык урока (можно тренировать один язык прицельно или все 3 блока подряд):
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {(
+                  [
+                    ['all', '🌐 Все 3 языка (90 мин)', 'EN → TH → ZH'],
+                    ['en', '🇬🇧 Только Английский', '30 мин фокус'],
+                    ['th', '🇹🇭 Только Тайский', '30 мин фокус'],
+                    ['zh', '🇨🇳 Только Китайский', '30 мин фокус'],
+                  ] as Array<[FocusLang, string, string]>
+                ).map(([code, title, sub]) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setFocusLang(code)}
+                    className={`p-3 rounded-2xl border text-left transition ${
+                      focusLang === code
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow'
+                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">{title}</div>
+                    <div className="text-[11px] opacity-75 mt-0.5">{sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-4 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border-l-4 border-l-sky-500 flex items-center gap-3">
+              <span className="text-2xl">🇬🇧</span>
+              <div>
+                <div className="font-extrabold text-sm">Блок 1 · Английский (30 мин)</div>
+                <div className="text-xs text-slate-500">Разговорная речь и аудирование</div>
+              </div>
+            </div>
+            <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border-l-4 border-l-amber-500 flex items-center gap-3">
+              <span className="text-2xl">🇹🇭</span>
+              <div>
+                <div className="font-extrabold text-sm">Блок 2 · Тайский (30 мин)</div>
+                <div className="text-xs text-slate-500">5 тонов, вежливость и письмо</div>
+              </div>
+            </div>
+            <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border-l-4 border-l-rose-500 flex items-center gap-3">
+              <span className="text-2xl">🇨🇳</span>
+              <div>
+                <div className="font-extrabold text-sm">Блок 3 · Китайский (30 мин)</div>
+                <div className="text-xs text-slate-500">Pinyin, 4 тона и иероглифы</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="flex-1 space-y-1.5">
             <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
-              Выберите учебную неделю (1–104):
+              {mode === 'personal' ? '3. Выберите учебную неделю (1–104):' : 'Выберите учебную неделю (1–104):'}
             </label>
             <select
               value={selectedWeek}
@@ -136,8 +342,43 @@ export default function LessonLauncherPage() {
             className="btn-3d btn-3d-primary px-6 py-3.5 text-sm"
           >
             <Play className="w-4 h-4 fill-current" />
-            <span>{creating ? 'Запускаем класс...' : 'Начать урок (90 мин)'}</span>
+            <span>
+              {creating
+                ? 'Запускаем класс...'
+                : mode === 'personal'
+                  ? `Начать персональный урок`
+                  : 'Начать совместный урок (90 мин)'}
+            </span>
           </button>
+        </div>
+      </div>
+
+      {/* History Filter Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-extrabold text-slate-500">Фильтр по участнику / формату:</span>
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ['all', 'Все'],
+              ['mother', '🌸 Мать'],
+              ['son', '🧑‍🚀 Сын'],
+              ['father', '👨‍💻 Отец'],
+              ['family', '👨‍👩‍👦 Семейные'],
+            ] as Array<[FilterOwner, string]>
+          ).map(([f, lbl]) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setHistoryFilter(f)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
+                historyFilter === f
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -153,14 +394,18 @@ export default function LessonLauncherPage() {
               return (
                 <div key={s.id} className="studio-card p-4 flex items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="font-extrabold text-sm">
-                      Неделя {s.weekNumber} · Урок {s.sessionIndex}/3
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                        {sessionOwnerLabel(s)}
+                      </span>
+                      <span className="font-extrabold text-sm">
+                        Неделя {s.weekNumber} · {s.sessionIndex}/3
+                      </span>
                     </div>
                     <div className="text-xs text-slate-500 flex items-center gap-2">
                       <Clock className="w-3.5 h-3.5" />
                       <span>
-                        Прошло: {totalMin} мин · Язык: {s.currentLang.toUpperCase()} · Реплик:{' '}
-                        {s._count.turns}
+                        Прошло: {totalMin} мин · Фокус: {s.focusLanguage === 'all' ? 'Все 3' : s.focusLanguage.toUpperCase()} · Реплик: {s._count.turns}
                       </span>
                     </div>
                   </div>
@@ -192,7 +437,7 @@ export default function LessonLauncherPage() {
           <div className="text-sm text-slate-500">Загрузка...</div>
         ) : completed.length === 0 ? (
           <div className="studio-card p-6 text-sm text-slate-500">
-            Пока нет завершённых занятий. Запустите первый урок выше!
+            Пока нет завершённых занятий в этой категории. Запустите первый урок выше!
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -202,12 +447,14 @@ export default function LessonLauncherPage() {
                 href={`/lesson/${s.id}`}
                 className="studio-card p-4 hover:border-indigo-400 transition space-y-1.5"
               >
-                <div className="flex items-center justify-between font-bold text-sm">
+                <div className="flex items-center justify-between font-bold text-sm gap-2">
                   <span className="inline-flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                    Неделя {s.weekNumber} · Урок {s.sessionIndex}/3
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>{sessionOwnerLabel(s)}</span>
+                    <span className="text-slate-400">·</span>
+                    <span>Неделя {s.weekNumber}</span>
                   </span>
-                  <span className="text-indigo-600 dark:text-indigo-400">{s.familyScore}/100</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 shrink-0">{s.familyScore}/100</span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">{s.summary}</p>
               </Link>

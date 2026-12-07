@@ -8,7 +8,8 @@ export async function GET() {
     const [
       settings,
       profiles,
-      activeSession,
+      activeFamilySession,
+      activePersonalSessions,
       recentSessions,
       achievements,
       allAchievements,
@@ -23,14 +24,21 @@ export async function GET() {
         },
       }),
       prisma.lessonSession.findFirst({
-        where: { status: { in: ['in_progress', 'paused'] } },
+        where: { mode: 'family', status: { in: ['in_progress', 'paused'] } },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      prisma.lessonSession.findMany({
+        where: { mode: 'personal', status: { in: ['in_progress', 'paused'] } },
         orderBy: { updatedAt: 'desc' },
       }),
       prisma.lessonSession.findMany({
         where: { status: 'completed' },
         orderBy: { completedAt: 'desc' },
         take: 10,
-        include: { participantStats: true },
+        include: {
+          ownerProfile: { select: { id: true, name: true, avatarEmoji: true } },
+          participantStats: true,
+        },
       }),
       prisma.profileAchievement.findMany({
         include: { achievement: true, profile: true },
@@ -56,12 +64,29 @@ export async function GET() {
     });
 
     const completedInCurrentWeek = await prisma.lessonSession.count({
-      where: { weekNumber: currentWeekNumber, status: 'completed' },
+      where: { weekNumber: currentWeekNumber, status: 'completed', mode: 'family' },
     });
 
     const totalCompletedSessions = await prisma.lessonSession.count({
       where: { status: 'completed' },
     });
+
+    const personalCompletedRows = await Promise.all(
+      profiles.map(async (p) => ({
+        profileId: p.id,
+        count: await prisma.lessonSession.count({
+          where: {
+            mode: 'personal',
+            ownerProfileId: p.id,
+            weekNumber: p.currentWeek,
+            status: 'completed',
+          },
+        }),
+      }))
+    );
+    const personalCompletedMap = Object.fromEntries(
+      personalCompletedRows.map((r) => [r.profileId, r.count])
+    );
 
     const aiUsage = await getMonthlyAiUsageSummary(settings?.monthlyBudgetUsd ?? 5.0);
 
@@ -78,13 +103,22 @@ export async function GET() {
     }
 
     const totalFamilyMinutes = profiles.reduce((acc, p) => acc + p.totalMinutes, 0);
-    const totalFamilyHours = Number((totalFamilyMinutes / 3 / 60).toFixed(1)); // avg hours per participant
+    const totalFamilyHours = Number((totalFamilyMinutes / 3 / 60).toFixed(1));
 
     const enParsed = currentWeek ? JSON.parse(currentWeek.enData) : null;
     const thParsed = currentWeek ? JSON.parse(currentWeek.thData) : null;
     const zhParsed = currentWeek ? JSON.parse(currentWeek.zhData) : null;
 
-    const pickSample = (parsed: { expressions?: Array<{ original: string; transcription: string; translationRu: string; toneInfo?: string }> } | null) => {
+    const pickSample = (
+      parsed: {
+        expressions?: Array<{
+          original: string;
+          transcription: string;
+          translationRu: string;
+          toneInfo?: string;
+        }>;
+      } | null
+    ) => {
       const first = parsed?.expressions?.[0];
       if (!first) return null;
       return {
@@ -106,12 +140,18 @@ export async function GET() {
         : null,
       geminiConfigured: isGeminiConfigured(),
       aiUsage,
-      profiles: profiles.map((p) => ({
-        ...p,
-        vocabStats: vocabStatsByProfile[p.id] ?? { total: 0, mastered: 0, learning: 0 },
-        unresolvedMistakes: p._count.mistakes,
-      })),
-      activeSession,
+      profiles: profiles.map((p) => {
+        const activePersonal =
+          activePersonalSessions.find((s) => s.ownerProfileId === p.id) ?? null;
+        return {
+          ...p,
+          vocabStats: vocabStatsByProfile[p.id] ?? { total: 0, mastered: 0, learning: 0 },
+          unresolvedMistakes: p._count.mistakes,
+          activePersonalSession: activePersonal,
+          personalCompletedInWeek: personalCompletedMap[p.id] ?? 0,
+        };
+      }),
+      activeSession: activeFamilySession,
       currentWeek: currentWeek
         ? {
             weekNumber: currentWeek.weekNumber,

@@ -21,7 +21,7 @@ import { useTheme } from './ThemeProvider';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Главная', icon: Home, accent: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400' },
-  { href: '/lesson', label: 'Совместный урок', icon: PlayCircle, accent: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400' },
+  { href: '/lesson', label: 'Уроки', icon: PlayCircle, accent: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400' },
   { href: '/curriculum', label: 'Карта 24 мес.', icon: BookOpen, accent: 'bg-sky-100 text-sky-600 dark:bg-sky-950/70 dark:text-sky-400' },
   { href: '/vocabulary', label: 'Словарь и SRS', icon: Layers, accent: 'bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400' },
   { href: '/scenarios', label: 'Сценарии', icon: Theater, accent: 'bg-violet-100 text-violet-600 dark:bg-violet-950/70 dark:text-violet-400' },
@@ -84,7 +84,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="btn-3d btn-3d-primary w-full py-2.5 px-4 text-xs"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Начать урок (90 мин)</span>
+            <span>Начать урок</span>
           </Link>
         </div>
 

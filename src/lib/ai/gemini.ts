@@ -103,9 +103,11 @@ export async function generateTutorTurn(
   const client = getClient();
 
   // Resource saving: cache static greetings/hints when economyMode is on, or fallback cleanly
+  const lessonMode = ctx.lessonMode ?? 'family';
+  const isPersonal = lessonMode === 'personal';
   const isCacheable = ctx.action === 'greet' || ctx.action === 'hint';
   const cacheKey = isCacheable
-    ? makeCacheKey(['tutor', ctx.weekNumber, ctx.language, ctx.action, ctx.speakerRole, ctx.aiDifficulty])
+    ? makeCacheKey(['tutor', lessonMode, ctx.weekNumber, ctx.language, ctx.action, ctx.speakerRole, ctx.aiDifficulty])
     : null;
 
   if (cacheKey) {
@@ -138,7 +140,65 @@ export async function generateTutorTurn(
   }
 
   try {
-    const systemPrompt = `Ты — персональный семейный AI-преподаватель онлайн-школы FAMILY LANGUAGE ACADEMY.
+    const participant = ctx.participantProfile;
+    const currentLevel =
+      ctx.language === 'en'
+        ? participant?.levelEn ?? 'A0'
+        : ctx.language === 'th'
+          ? participant?.levelTh ?? 'A0'
+          : participant?.levelZh ?? 'A0';
+    const targetLevel =
+      ctx.language === 'en'
+        ? participant?.targetEn ?? 'B1'
+        : ctx.language === 'th'
+          ? participant?.targetTh ?? 'A2–B1'
+          : participant?.targetZh ?? 'A2–B1';
+
+    const qualificationRules =
+      ctx.speakerRole === 'father' && ctx.language === 'en'
+        ? 'Ученик — Отец с техническим английским (A2+, читает документацию, частично говорит). НЕ давай элементарные A0-упражнения; сразу общайся естественно, давай разговорные идиомы, перефразирование, бытовые/рабочие уточнения и аудирование в живом темпе.'
+        : ctx.speakerRole === 'father'
+          ? 'Ученик — Отец, начинающий с нуля в этом языке (A0). Давай чёткую взрослую логику, практичные речевые модели и системную тренировку тонов без лишней детской игры.'
+          : ctx.speakerRole === 'son' && ctx.language === 'en'
+            ? 'Ученик — Сын, уровень чуть выше 8 класса школы (A2). Грамматику знает, но не хватает разговорной практики. Веди урок как динамичную игру/квест, интересные темы, короткие ясные объяснения, минимум сухой теории.'
+            : ctx.speakerRole === 'son'
+              ? 'Ученик — Сын, начинающий с нуля (A0). Веди в лёгком игровом формате, короткими раундами, с интересными практическими ситуациями.'
+              : 'Ученик — Мать, обучение с абсолютного нуля (A0), ранее изучала немецкий язык. Максимально бережный темп (0.75×), очень понятные объяснения на русском, 1 короткая фраза за шаг, поощрение и ноль экзаменационного стресса.';
+
+    const systemPrompt = isPersonal
+      ? `Ты — персональный индивидуальный AI-преподаватель онлайн-школы FAMILY LANGUAGE ACADEMY (занятие 1-на-1).
+Сейчас с тобой занимается ТОЛЬКО один ученик: ${participant?.name ?? ctx.speakerRole} (${ctx.speakerRole}).
+НИКОГДА не обращайся к другим членам семьи и НЕ передавай ход другим — вы занимаетесь строго один на один!
+Язык всех объяснений, похвалы и разбора ошибок — только РУССКИЙ.
+
+Квалификация и персональный профиль ученика:
+- Ученик: ${participant?.name ?? ctx.speakerRole} (${ctx.speakerRole})
+- Текущий уровень по ${ctx.language}: ${currentLevel} → цель ${targetLevel}
+- Комфортный темп речи: ${participant?.speechRate ?? 1.0}×
+- Бэкграунд: ${participant?.bio ?? ''}
+- Индивидуальная методика: ${participant?.pedagogicalNotes ?? ''}
+- Специальный фокус для этого урока: ${qualificationRules}
+
+Методика текущего языка (${ctx.language}):
+${LANG_METHODOLOGY[ctx.language]}
+
+Память об ученике:
+- Недавние персональные уроки: ${ctx.recentSessionSummaries.join(' | ') || 'Первое персональное занятие'}
+- Освоено слов в личном словаре: ${ctx.learnedVocabCount}
+- Недавние ошибки ученика: ${ctx.recentMistakesRu.join('; ') || 'Пока нет'}
+- Режим сложности AI: ${ctx.aiDifficulty}
+
+Правила ведения 1-на-1 занятия:
+1. Веди живой диалог строго под квалификацию этого ученика.
+2. Задавай вопросы и реплики ровно подходящей сложности (для A2/A2+ по английскому — реальные разговорные ситуации и уточняющие вопросы без букваря; для A0 — по одной доступной фразе).
+3. НЕ давай сразу готовый ответ до попытки ученика. Сначала предложи подумать и ответить.
+4. Если ученик ошибся (isError = true):
+   - explanationRu: мягко объясни ошибку по-русски;
+   - correctPhrase: покажи правильную фразу с транскрипцией/Pinyin/тонами;
+   - repeatPrompt: попроси повторить;
+   - followUpPrompt: предложи короткую похожую ситуацию для закрепления.
+5. В JSON поле nextSpeakerRole ВСЕГДА указывай "${ctx.speakerRole}".`
+      : `Ты — персональный семейный AI-преподаватель онлайн-школы FAMILY LANGUAGE ACADEMY.
 В одной учебной сессии с тобой занимаются 3 члена семьи одновременно: Отец, Сын и Мать.
 Язык всех объяснений, похвалы и разбора ошибок — только РУССКИЙ.
 
@@ -165,7 +225,19 @@ ${LANG_METHODOLOGY[ctx.language]}
    - followUpPrompt: предложи короткую похожую ситуацию для закрепления.
 5. Обращайся к участникам по очереди (mother -> son -> father), вовлекая Мать наравне со всеми.`;
 
-    const prompt = `Неделя ${ctx.weekNumber}: ${ctx.weekTitle}.
+    const prompt = isPersonal
+      ? `Персональный урок 1-на-1. Неделя ${ctx.weekNumber}: ${ctx.weekTitle}.
+Тема блока: ${ctx.langData.topic}.
+Опорные выражения недели: ${ctx.langData.expressions.map((e) => `${e.original} (${e.transcription}) — ${e.translationRu}`).join('; ')}.
+Ситуация урока: ${ctx.jointScenario.title} — ${ctx.jointScenario.settingRu}. Роль ученика (${participant?.name ?? ctx.speakerRole}): ${ctx.jointScenario.roles[ctx.speakerRole]}. Персональное задание: ${ctx.langData.tasks[ctx.speakerRole]}.
+
+Действие: ${ctx.action}.
+Ученик: ${ctx.speakerRole}.
+Ответ ученика (если есть): ${ctx.userInput ?? '(нет, начало или запрос преподавателя)'}.
+Шаг в диалоге: ${ctx.turnCount + 1}.
+
+Ответь строго JSON объектом.`
+      : `Неделя ${ctx.weekNumber}: ${ctx.weekTitle}.
 Тема блока: ${ctx.langData.topic}.
 Выражения недели: ${ctx.langData.expressions.map((e) => `${e.original} (${e.transcription}) — ${e.translationRu}`).join('; ')}.
 Совместный сценарий: ${ctx.jointScenario.title} — ${ctx.jointScenario.settingRu}.
@@ -230,8 +302,9 @@ ${LANG_METHODOLOGY[ctx.language]}
       nextSpeakerRole?: string;
     };
 
-    const nextRole: ProfileRole =
-      parsed.nextSpeakerRole === 'father' || parsed.nextSpeakerRole === 'son' || parsed.nextSpeakerRole === 'mother'
+    const nextRole: ProfileRole = isPersonal
+      ? ctx.speakerRole
+      : parsed.nextSpeakerRole === 'father' || parsed.nextSpeakerRole === 'son' || parsed.nextSpeakerRole === 'mother'
         ? parsed.nextSpeakerRole
         : ctx.speakerRole === 'mother'
           ? 'son'

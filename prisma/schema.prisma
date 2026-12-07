@@ -44,12 +44,14 @@ model Profile {
   points           Int                  @default(0)
   streakCount      Int                  @default(0)
   totalMinutes     Int                  @default(0)
+  currentWeek      Int                  @default(1)
   vocabs           UserVocab[]
   mistakes         MistakeRecord[]
   assessments      AssessmentAttempt[]
   achievements     ProfileAchievement[]
   sessionStats     SessionParticipantStat[]
   turns            LessonTurn[]
+  personalSessions LessonSession[]      @relation("PersonalSessions")
 }
 
 model CurriculumWeek {
@@ -68,6 +70,10 @@ model CurriculumWeek {
 
 model LessonSession {
   id                String                   @id @default(cuid())
+  mode              String                   @default("family") // personal | family
+  ownerProfileId    String?
+  ownerProfile      Profile?                 @relation("PersonalSessions", fields: [ownerProfileId], references: [id], onDelete: SetNull)
+  focusLanguage     String                   @default("all") // all | en | th | zh
   weekNumber        Int
   sessionIndex      Int                      @default(1) // 1..3 per week
   status            String                   @default("in_progress") // in_progress | paused | completed

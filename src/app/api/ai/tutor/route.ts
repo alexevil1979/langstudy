@@ -31,21 +31,31 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Сессия урока не найдена' }, { status: 404 });
     }
 
+    const isPersonal = session.mode === 'personal' && Boolean(session.ownerProfileId);
+    const effectiveSpeakerRole: ProfileRole = isPersonal
+      ? (session.ownerProfileId as ProfileRole)
+      : speakerRole;
+
     const [weekRow, settings, profiles, recentMistakes, learnedCount, recentSessions] =
       await Promise.all([
         prisma.curriculumWeek.findUnique({ where: { weekNumber: session.weekNumber } }),
         prisma.familySettings.findUnique({ where: { id: 'default' } }),
         prisma.profile.findMany(),
         prisma.mistakeRecord.findMany({
-          where: { profileId: speakerRole, language, resolved: false },
+          where: { profileId: effectiveSpeakerRole, language, resolved: false },
           orderBy: { createdAt: 'desc' },
           take: 5,
         }),
         prisma.userVocab.count({
-          where: { profileId: speakerRole, status: { in: ['learning', 'review', 'mastered'] } },
+          where: { profileId: effectiveSpeakerRole, status: { in: ['learning', 'review', 'mastered'] } },
         }),
         prisma.lessonSession.findMany({
-          where: { status: 'completed' },
+          where: {
+            status: 'completed',
+            ...(isPersonal && session.ownerProfileId
+              ? { mode: 'personal', ownerProfileId: session.ownerProfileId }
+              : {}),
+          },
           orderBy: { completedAt: 'desc' },
           take: 3,
         }),
@@ -59,6 +69,7 @@ export async function POST(req: NextRequest) {
       language === 'en' ? weekRow.enData : language === 'th' ? weekRow.thData : weekRow.zhData
     ) as LanguageWeekData;
     const jointScenario = JSON.parse(weekRow.jointScenario) as JointScenarioData;
+    const participant = profiles.find((p) => p.id === effectiveSpeakerRole);
 
     // Persist participant turn if user sent text/voice transcript
     let userTurn = null;
@@ -69,7 +80,7 @@ export async function POST(req: NextRequest) {
           language,
           stage,
           sender: 'participant',
-          profileId: speakerRole,
+          profileId: effectiveSpeakerRole,
           targetText: userInput.trim(),
         },
         include: { profile: true },
@@ -82,7 +93,7 @@ export async function POST(req: NextRequest) {
       action,
       language: language as LanguageCode,
       stage,
-      speakerRole: speakerRole as ProfileRole,
+      speakerRole: effectiveSpeakerRole,
       userInput,
       weekNumber: session.weekNumber,
       weekTitle: weekRow.title,
@@ -90,6 +101,22 @@ export async function POST(req: NextRequest) {
       jointScenario,
       turnCount: langTurnCount,
       mistakeCount: recentMistakes.length,
+      lessonMode: isPersonal ? 'personal' : 'family',
+      participantProfile: participant
+        ? {
+            id: participant.id as ProfileRole,
+            name: participant.name,
+            bio: participant.bio,
+            pedagogicalNotes: participant.pedagogicalNotes,
+            speechRate: participant.speechRate,
+            levelEn: participant.levelEn,
+            targetEn: participant.targetEn,
+            levelTh: participant.levelTh,
+            targetTh: participant.targetTh,
+            levelZh: participant.levelZh,
+            targetZh: participant.targetZh,
+          }
+        : undefined,
       aiModel: settings?.aiModel ?? 'gemini-3.5-flash-lite',
       economyMode: settings?.economyMode ?? false,
       aiDifficulty: settings?.aiDifficulty ?? 'adaptive',
@@ -123,7 +150,7 @@ export async function POST(req: NextRequest) {
       if (aiReply.isError && aiReply.correctionData) {
         await prisma.mistakeRecord.create({
           data: {
-            profileId: speakerRole,
+            profileId: effectiveSpeakerRole,
             language,
             category: language === 'en' ? 'grammar' : 'tone',
             originalInput: userInput.trim(),
@@ -137,7 +164,7 @@ export async function POST(req: NextRequest) {
       const scoreField = language === 'en' ? 'scoreEn' : language === 'th' ? 'scoreTh' : 'scoreZh';
 
       await prisma.sessionParticipantStat.upsert({
-        where: { sessionId_profileId: { sessionId, profileId: speakerRole } },
+        where: { sessionId_profileId: { sessionId, profileId: effectiveSpeakerRole } },
         update: {
           turnsCount: { increment: 1 },
           pointsEarned: { increment: pointsEarned },
@@ -145,7 +172,7 @@ export async function POST(req: NextRequest) {
         },
         create: {
           sessionId,
-          profileId: speakerRole,
+          profileId: effectiveSpeakerRole,
           turnsCount: 1,
           pointsEarned,
           [scoreField]: aiReply.score,
@@ -153,10 +180,14 @@ export async function POST(req: NextRequest) {
       });
 
       await prisma.profile.update({
-        where: { id: speakerRole },
+        where: { id: effectiveSpeakerRole },
         data: { points: { increment: pointsEarned } },
       });
     }
+
+    const nextSpeakerRole: ProfileRole = isPersonal
+      ? effectiveSpeakerRole
+      : aiReply.nextSpeakerRole;
 
     // Update session active speaker & language
     await prisma.lessonSession.update({
@@ -164,15 +195,15 @@ export async function POST(req: NextRequest) {
       data: {
         currentLang: language,
         currentStage: stage,
-        activeSpeakerRole: aiReply.nextSpeakerRole,
+        activeSpeakerRole: nextSpeakerRole,
       },
     });
 
     return NextResponse.json({
       userTurn,
       aiTurn,
-      aiReply,
-      nextSpeakerRole: aiReply.nextSpeakerRole,
+      aiReply: { ...aiReply, nextSpeakerRole },
+      nextSpeakerRole,
     });
   } catch (err) {
     console.error('POST /api/ai/tutor error:', err);
